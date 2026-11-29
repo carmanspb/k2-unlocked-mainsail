@@ -75,6 +75,7 @@ export default class DashboardMixin extends BaseMixin {
                 return mdiPrinter3dNozzle
             case 'spoolman':
                 return mdiAdjust
+            case 'cfs':
             case 'mmu':
                 return mdiMulticast
             case 'afc':

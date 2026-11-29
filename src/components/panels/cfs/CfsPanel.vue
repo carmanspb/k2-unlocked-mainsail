@@ -1,0 +1,829 @@
+<template>
+    <panel :title="$t('Panels.CfsPanel.Headline')" :icon="mdiMulticast" :collapsible="true" card-class="cfs-panel">
+        <v-card-text class="pt-1">
+            <v-alert v-if="!box.data_ready" dense text type="info">{{ $t('Panels.CfsPanel.Waiting') }}</v-alert>
+            <v-alert v-if="box.recovery.blocked" dense text type="warning">
+                {{ box.recovery.reason || $t('Panels.CfsPanel.Recovery') }}
+            </v-alert>
+            <v-alert v-if="error" dense text type="error">{{ error }}</v-alert>
+            <v-alert v-if="operation" dense text :type="operation.error || operation.uncertain ? 'warning' : 'info'">
+                {{ $t('Panels.CfsPanel.Actions.' + operation.request.operation) }} ·
+                {{ $t('Panels.CfsPanel.States.' + operation.state) }}
+                <div v-if="operation.error || operation.progress?.message">
+                    {{ operation.error?.message || operation.progress?.message }}
+                </div>
+                <div v-if="operation.uncertain">{{ $t('Panels.CfsPanel.CheckFilament') }}</div>
+                <v-btn
+                    v-if="!operation.terminal"
+                    small
+                    text
+                    :disabled="pending || operation.cancel_requested || !klipperReadyForGui"
+                    @click="cancel(operation.request_id)">
+                    {{ $t('Panels.CfsPanel.CancelOperation') }}
+                </v-btn>
+            </v-alert>
+            <v-alert
+                v-if="box.operation?.state === 'running' && box.operation.message && !operation?.progress?.message"
+                dense
+                text
+                type="info">
+                {{ box.operation.message }}
+            </v-alert>
+            <div v-if="box.boxes.length > 1" class="d-flex cfs-selectors mb-1">
+                <v-btn
+                    v-for="unit in box.boxes"
+                    :key="unit.address"
+                    small
+                    outlined
+                    class="flex-grow-1 px-1"
+                    :aria-pressed="visibleUnit?.address === unit.address"
+                    :color="visibleUnit?.address === unit.address ? 'primary' : undefined"
+                    @click="selectUnit(unit.address)">
+                    {{ $t('Panels.CfsPanel.Box', { address: unit.address }) }}
+                    <span class="cfs-selector-swatches" aria-hidden="true">
+                        <span
+                            v-for="index in unit.slots"
+                            :key="index"
+                            :class="{
+                                'cfs-swatch-filled': unit.online && box.data_ready && slotByIndex[index]?.present,
+                            }"
+                            :style="{ '--spool-color': slotColor(index, unit.online) }"></span>
+                    </span>
+                </v-btn>
+            </div>
+            <div class="cfs-layout mb-2">
+                <div
+                    v-if="externalSlot"
+                    class="cfs-holder cfs-source"
+                    :class="{ 'cfs-holder-selected': selectedIndex === externalSlot.index }">
+                    <div class="cfs-slot-heading cfs-slot-name">{{ $t('Panels.CfsPanel.ExternalSpool') }}</div>
+                    <v-btn
+                        text
+                        block
+                        class="cfs-slot"
+                        :aria-label="$t('Panels.CfsPanel.ExternalSpool')"
+                        :aria-pressed="selectedIndex === externalSlot.index"
+                        @click="select(externalSlot.index)">
+                        <span
+                            class="cfs-spool"
+                            :style="{ '--spool-color': slotColor(externalSlot.index, true) }"
+                            aria-hidden="true"></span>
+                        <span class="cfs-material" :title="slotLabel(externalSlot, true)">
+                            {{ slotLabel(externalSlot, true) }}
+                        </span>
+                        <span v-if="isLoaded(externalSlot.index)" class="cfs-loaded">
+                            <v-icon small color="primary" :title="$t('Panels.CfsPanel.Loaded')">
+                                {{ mdiPrinter3dNozzle }}
+                            </v-icon>
+                        </span>
+                    </v-btn>
+                    <v-btn
+                        icon
+                        small
+                        :aria-label="$t('Panels.CfsPanel.Edit')"
+                        :title="$t('Panels.CfsPanel.Edit')"
+                        :disabled="!canReadProfile(externalSlot.index)"
+                        @click="openProfile(externalSlot.index)">
+                        <v-icon small>{{ mdiPencil }}</v-icon>
+                    </v-btn>
+                </div>
+                <div v-if="visibleUnit" class="cfs-unit">
+                    <div class="cfs-cover">
+                        <div v-for="(index, position) in visibleUnit.slots" :key="index" class="cfs-source">
+                            <div class="cfs-slot-heading">
+                                {{ visibleUnit.address }}{{ slotLetters[position] }}
+                                <v-btn
+                                    icon
+                                    small
+                                    :aria-label="
+                                        $t('Panels.CfsPanel.RefreshSlot', {
+                                            slot: visibleUnit.address + slotLetters[position],
+                                        })
+                                    "
+                                    :title="$t('Panels.CfsPanel.Actions.rfid_refresh')"
+                                    :disabled="
+                                        !canSubmit('rfid_refresh', slotByIndex[index]) || !slotByIndex[index]?.present
+                                    "
+                                    @click="submit('rfid_refresh', index)">
+                                    <v-icon small>{{ mdiRefresh }}</v-icon>
+                                </v-btn>
+                            </div>
+                            <v-btn
+                                text
+                                block
+                                class="cfs-slot"
+                                :outlined="selectedIndex === index"
+                                :aria-label="
+                                    visibleUnit.address +
+                                    slotLetters[position] +
+                                    ' ' +
+                                    slotLabel(slotByIndex[index], visibleUnit.online)
+                                "
+                                :aria-pressed="selectedIndex === index"
+                                :disabled="!slotByIndex[index]"
+                                @click="select(index)">
+                                <span
+                                    class="cfs-spool"
+                                    :class="{
+                                        'cfs-spool-empty':
+                                            !visibleUnit.online || !box.data_ready || !slotByIndex[index]?.present,
+                                    }"
+                                    :style="{ '--spool-color': slotColor(index, visibleUnit.online) }"
+                                    aria-hidden="true"></span>
+                                <span
+                                    class="cfs-material"
+                                    :title="
+                                        slotByIndex[index]?.name || slotLabel(slotByIndex[index], visibleUnit.online)
+                                    ">
+                                    {{ slotLabel(slotByIndex[index], visibleUnit.online) }}
+                                </span>
+                                <span v-if="isLoaded(index)" class="cfs-loaded">
+                                    <v-icon small color="primary" :title="$t('Panels.CfsPanel.Loaded')">
+                                        {{ mdiPrinter3dNozzle }}
+                                    </v-icon>
+                                </span>
+                            </v-btn>
+                            <v-btn
+                                icon
+                                small
+                                :aria-label="$t(isRfid(index) ? 'Panels.CfsPanel.ViewRfid' : 'Panels.CfsPanel.Edit')"
+                                :title="$t(isRfid(index) ? 'Panels.CfsPanel.ViewRfid' : 'Panels.CfsPanel.Edit')"
+                                :disabled="!canReadProfile(index)"
+                                @click="openProfile(index)">
+                                <v-icon small>{{ isRfid(index) ? mdiEyeOutline : mdiPencil }}</v-icon>
+                            </v-btn>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div v-if="visibleUnit" class="text-caption text-right mt-1">
+                <span v-if="!visibleUnit.online">{{ $t('Panels.CfsPanel.Offline') }}</span>
+                <template v-else>
+                    <span
+                        v-if="visibleUnit.temp_c !== null"
+                        class="d-inline-flex align-center"
+                        :aria-label="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })"
+                        :title="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })">
+                        <v-icon small class="mr-1" aria-hidden="true">{{ mdiThermometer }}</v-icon>
+                        {{ visibleUnit.temp_c }} °C
+                    </span>
+                    <span
+                        v-if="visibleUnit.humidity_pct !== null"
+                        class="ml-2 d-inline-flex align-center"
+                        :aria-label="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })"
+                        :title="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })">
+                        <v-icon small class="mr-1" aria-hidden="true">{{ mdiWaterPercent }}</v-icon>
+                        {{ visibleUnit.humidity_pct }}%
+                    </span>
+                </template>
+            </div>
+            <v-alert v-if="visibleUnit?.fault" dense text type="warning">
+                <strong>{{ visibleUnit.fault.title }}</strong>
+                {{ visibleUnit.fault.message }}
+            </v-alert>
+            <v-dialog :value="!!profile" max-width="520" @input="!$event && !pending && (profile = null)">
+                <v-card v-if="profile">
+                    <v-card-title class="d-flex align-center">
+                        <v-btn
+                            v-if="profilePage !== 'details'"
+                            icon
+                            class="mr-2"
+                            :aria-label="$t('Panels.CfsPanel.Back')"
+                            @click="profilePage = 'details'">
+                            <v-icon>{{ mdiArrowLeft }}</v-icon>
+                        </v-btn>
+                        {{ profileTitle }}
+                    </v-card-title>
+                    <v-card-text>
+                        <v-alert v-if="error" dense text type="error">{{ error }}</v-alert>
+                        <div v-if="profilePage === 'details'">
+                            <v-list dense class="cfs-profile-list pa-0">
+                                <v-list-item
+                                    :disabled="pending"
+                                    @click="!profile.readOnly && (profilePage = 'material')">
+                                    <v-list-item-content>{{ $t('Panels.CfsPanel.Material') }}</v-list-item-content>
+                                    <v-list-item-action class="my-0 d-flex flex-row align-center">
+                                        {{ profile.values.material || '—' }}
+                                        <v-icon v-if="!profile.readOnly" class="ml-2">{{ mdiChevronRight }}</v-icon>
+                                    </v-list-item-action>
+                                </v-list-item>
+                                <v-list-item :disabled="pending" @click="!profile.readOnly && (profilePage = 'color')">
+                                    <v-list-item-content>{{ $t('Panels.CfsPanel.FilamentColor') }}</v-list-item-content>
+                                    <v-list-item-action class="my-0 d-flex flex-row align-center">
+                                        <span
+                                            class="cfs-profile-color"
+                                            :style="{ backgroundColor: profileColor }"></span>
+                                        <v-icon v-if="!profile.readOnly" class="ml-2">{{ mdiChevronRight }}</v-icon>
+                                    </v-list-item-action>
+                                </v-list-item>
+                                <v-list-item>
+                                    <v-list-item-content>{{ $t('Panels.CfsPanel.NozzleTemp') }}</v-list-item-content>
+                                    <v-list-item-action class="my-0">
+                                        {{
+                                            profile.profile.target_temperature == null
+                                                ? '—'
+                                                : profile.profile.target_temperature + ' °C'
+                                        }}
+                                    </v-list-item-action>
+                                </v-list-item>
+                            </v-list>
+                        </div>
+                        <div v-else-if="profilePage === 'material'">
+                            <v-chip-group v-model="materialGroup" mandatory active-class="primary--text">
+                                <v-chip v-for="group in materialGroups" :key="group" :value="group" outlined>
+                                    {{ group === 'All' || group === 'Other' ? $t('Panels.CfsPanel.' + group) : group }}
+                                </v-chip>
+                            </v-chip-group>
+                            <v-list dense class="cfs-material-options py-0">
+                                <v-list-item
+                                    v-for="material in filteredMaterials"
+                                    :key="material"
+                                    @click="chooseMaterial(material)">
+                                    <v-list-item-content>{{ material }}</v-list-item-content>
+                                    <v-icon>{{ mdiChevronRight }}</v-icon>
+                                </v-list-item>
+                            </v-list>
+                            <div v-if="!filteredMaterials.length" class="text-body-2 py-3">
+                                {{ $t('Panels.CfsPanel.NoMaterials') }}
+                            </div>
+                        </div>
+                        <div v-else>
+                            <div class="cfs-color-grid mb-4">
+                                <v-btn
+                                    v-for="color in palette"
+                                    :key="color"
+                                    :color="color"
+                                    :aria-label="color"
+                                    :aria-pressed="profileColor?.toUpperCase() === color"
+                                    @click="profile.values.color = color">
+                                    <v-icon v-if="profileColor?.toUpperCase() === color">{{ mdiCheck }}</v-icon>
+                                </v-btn>
+                            </div>
+                            <v-text-field
+                                v-model="profile.values.color"
+                                :label="$t('Panels.CfsPanel.Color')"
+                                maxlength="7"
+                                :error="!!profile.values.color && !profileColor"
+                                hide-details />
+                        </div>
+                    </v-card-text>
+                    <v-card-actions v-if="profilePage === 'details'">
+                        <v-btn text :disabled="pending" @click="profile = null">
+                            {{ $t(profile.readOnly ? 'Buttons.Close' : 'Buttons.Cancel') }}
+                        </v-btn>
+                        <v-spacer />
+                        <v-btn v-if="!profile.readOnly" text :disabled="pending" @click="resetProfile">
+                            {{ $t('Panels.CfsPanel.Reset') }}
+                        </v-btn>
+                        <v-btn
+                            v-if="!profile.readOnly"
+                            color="primary"
+                            :disabled="pending || (!!profile.values.color && !profileColor)"
+                            @click="saveProfile">
+                            {{ $t('Panels.CfsPanel.Save') }}
+                        </v-btn>
+                    </v-card-actions>
+                    <v-card-actions v-else>
+                        <v-spacer />
+                        <v-btn
+                            text
+                            color="primary"
+                            :disabled="profilePage === 'color' && !!profile.values.color && !profileColor"
+                            @click="profilePage = 'details'">
+                            {{ $t(profilePage === 'color' ? 'Panels.CfsPanel.Done' : 'Panels.CfsPanel.Back') }}
+                        </v-btn>
+                    </v-card-actions>
+                </v-card>
+            </v-dialog>
+            <div class="d-flex flex-wrap align-center">
+                <v-btn
+                    class="mr-2 mb-2"
+                    small
+                    :disabled="!canSubmit('load') || !selectedSlot?.present || selectedSlot?.index === box.loaded_slot"
+                    @click="submit('load')">
+                    {{ $t('Panels.CfsPanel.Actions.load') }}
+                </v-btn>
+                <v-btn
+                    class="mr-2 mb-2"
+                    small
+                    :disabled="!canSubmit('unload') || selectedSlot?.index !== box.loaded_slot"
+                    @click="submit('unload')">
+                    {{ $t('Panels.CfsPanel.Actions.unload') }}
+                </v-btn>
+            </div>
+        </v-card-text>
+    </panel>
+</template>
+
+<script lang="ts">
+import {
+    mdiArrowLeft,
+    mdiCheck,
+    mdiChevronRight,
+    mdiEyeOutline,
+    mdiMulticast,
+    mdiPencil,
+    mdiPrinter3dNozzle,
+    mdiRefresh,
+    mdiThermometer,
+    mdiWaterPercent,
+} from '@mdi/js'
+import { Component, Mixins } from 'vue-property-decorator'
+import BaseMixin from '@/components/mixins/base'
+import { spoolColor } from './protocol'
+import type {
+    CfsAction,
+    CfsApiStatus,
+    CfsBox,
+    CfsOperation,
+    CfsPrinterStatus,
+    CfsSlot,
+    CfsProfile,
+    CfsProfileValues,
+} from './protocol'
+
+@Component
+export default class CfsPanel extends Mixins(BaseMixin) {
+    slotLetters = ['A', 'B', 'C', 'D']
+    mdiMulticast = mdiMulticast
+    mdiEyeOutline = mdiEyeOutline
+    mdiPencil = mdiPencil
+    mdiPrinter3dNozzle = mdiPrinter3dNozzle
+    mdiRefresh = mdiRefresh
+    mdiThermometer = mdiThermometer
+    mdiWaterPercent = mdiWaterPercent
+    profile: (CfsProfile & { readOnly: boolean; values: CfsProfileValues; session: string }) | null = null
+    mdiArrowLeft = mdiArrowLeft
+    mdiChevronRight = mdiChevronRight
+    mdiCheck = mdiCheck
+    profilePage: 'details' | 'material' | 'color' = 'details'
+    materialGroup = 'All'
+    materialGroups = ['All', 'PLA', 'PETG', 'ABS', 'TPU', 'Other']
+    palette = [
+        '#20252D',
+        '#E7E7E2',
+        '#848D9C',
+        '#D94655',
+        '#EB9541',
+        '#EECC51',
+        '#509B72',
+        '#24A9B8',
+        '#3889F4',
+        '#5035CE',
+        '#D776A8',
+        '#AC7B5D',
+    ]
+    selection: { index: number | null; topology: string } | null = null
+    unitAddress: number | null = null
+    pending = false
+    lastOperation: CfsOperation | null = null
+    error = ''
+
+    get api(): CfsApiStatus {
+        return this.$store.state.printer.box_api
+    }
+
+    get box(): CfsPrinterStatus {
+        return this.$store.state.printer.box
+    }
+
+    get slotByIndex(): Record<number, CfsSlot> {
+        return Object.fromEntries(this.box.slots.map((slot) => [slot.index, slot]))
+    }
+
+    get externalSlot() {
+        return this.box.slots.find((slot) => slot.external)
+    }
+
+    get visibleUnit() {
+        return (
+            this.box.boxes.find((unit) => unit.address === this.unitAddress) ??
+            this.box.boxes.find((unit) => this.isFeeding(unit)) ??
+            this.box.boxes.find((unit) => unit.online) ??
+            this.box.boxes[0]
+        )
+    }
+
+    get selectedIndex() {
+        if (!this.selection) return this.externalSlot?.index ?? null
+        if (this.selection.topology !== this.api.topology) return null
+
+        const index = this.selection.index
+        if (index === null) return null
+
+        return this.slotByIndex[index]?.external || this.visibleUnit?.slots.includes(index) ? index : null
+    }
+
+    get selectedSlot() {
+        return this.selectedIndex === null ? undefined : this.slotByIndex[this.selectedIndex]
+    }
+
+    get operation() {
+        const id = this.api.active_request_id ?? this.api.results[this.api.results.length - 1]?.request_id
+        if (this.lastOperation && this.lastOperation.request_id === this.api.next_request_id) return this.lastOperation
+
+        return this.api.results.find((operation) => operation.request_id === id) ?? null
+    }
+
+    isFeeding(unit: CfsBox) {
+        const loaded = this.box.loaded_slot
+        return unit.online && this.box.data_ready && loaded !== null && unit.slots.includes(loaded)
+    }
+
+    selectUnit(address: number) {
+        if (this.unitAddress === address) return
+
+        this.unitAddress = address
+        this.selection = { index: null, topology: this.api.topology }
+    }
+
+    select(index: number) {
+        const unit = this.box.boxes.find((unit) => unit.slots.includes(index))
+        if (unit) this.unitAddress = unit.address
+        this.selection = { index, topology: this.api.topology }
+    }
+
+    slotColor(index: number, online: boolean) {
+        const slot = this.slotByIndex[index]
+        return online && this.box.data_ready && slot?.present ? spoolColor(slot.color) : undefined
+    }
+
+    slotLabel(slot: CfsSlot | undefined, online: boolean) {
+        if (!online || !this.box.data_ready) return this.$t('Panels.CfsPanel.Unavailable')
+        if (!slot?.present) return this.$t('Panels.CfsPanel.Empty')
+
+        return slot.material || slot.name || this.$t('Panels.CfsPanel.Filament')
+    }
+
+    canSubmit(action: CfsAction, slot = this.selectedSlot) {
+        if (!slot || !this.klipperReadyForGui || this.printerIsPrintingOnly || this.pending) return false
+        if (!this.box.data_ready || this.box.operation?.state === 'running') return false
+        if (!this.api.backend_ready || this.api.active_request_id || this.operation?.terminal === false) return false
+
+        const online = slot.external || this.box.boxes.some((unit) => unit.online && unit.slots.includes(slot.index))
+
+        return online && this.api.capabilities.operations.includes(action)
+    }
+
+    isLoaded(index: number) {
+        return this.box.data_ready && this.box.loaded_slot === index
+    }
+
+    isRfid(index: number) {
+        const slot = this.slotByIndex[index]
+        return this.box.data_ready && !!slot?.present && !slot.external && slot.rfid_percent != null
+    }
+
+    canReadProfile(index: number) {
+        const slot = this.slotByIndex[index]
+        return (
+            !this.pending &&
+            this.klipperReadyForGui &&
+            this.box.data_ready &&
+            !!slot?.present &&
+            (slot.external || this.box.boxes.some((unit) => unit.online && unit.slots.includes(index)))
+        )
+    }
+
+    get profileTitle() {
+        if (this.profilePage === 'material') return this.$t('Panels.CfsPanel.ChooseMaterial')
+        if (this.profilePage === 'color') return this.$t('Panels.CfsPanel.ChooseColor')
+        const slot = this.profile?.slot
+        if (slot === 'external') return this.$t('Panels.CfsPanel.ExternalSpool')
+        if (slot === undefined) return ''
+        const unit = this.box.boxes.find((unit) => unit.slots.includes(slot))
+        const label = unit ? unit.address + this.slotLetters[unit.slots.indexOf(slot)] : String(slot + 1)
+        return this.$t('Panels.CfsPanel.Slot', { slot: label })
+    }
+
+    get profileColor() {
+        return spoolColor(this.profile?.values.color)
+    }
+
+    get filteredMaterials() {
+        const materials = new Set(Object.keys(this.box.materials ?? {}))
+        if (this.profile?.values.material) materials.add(this.profile.values.material)
+        return [...materials].sort().filter((material) => {
+            if (this.materialGroup === 'All') return true
+            if (this.materialGroup === 'Other') {
+                return !this.materialGroups.slice(1, -1).some((group) => material.toUpperCase().startsWith(group))
+            }
+            return material.toUpperCase().startsWith(this.materialGroup)
+        })
+    }
+
+    chooseMaterial(material: string) {
+        if (!this.profile || this.profile.readOnly || !material.trim()) return
+        this.profile.values.material = material.trim()
+        this.profilePage = 'details'
+    }
+
+    resetProfile() {
+        if (!this.profile || this.profile.readOnly) return
+        this.profile.values = { material: '', color: '', brand: '', name: '' }
+    }
+
+    async openProfile(index: number) {
+        if (!this.canReadProfile(index)) return
+
+        const slot = this.slotByIndex[index].external ? 'external' : index
+        const session = this.api.session_id
+        this.pending = true
+        this.error = ''
+        try {
+            const response = await this.$socket.emitAndWait('printer.box.api.profile', {
+                request: { api_version: 1, slot },
+            })
+            if (!response.ok) {
+                this.error = response.error.message
+                return
+            }
+            if (response.topology !== this.api.topology || session !== this.api.session_id) return
+            const { material, color, brand, name } = response.profile
+            this.profile = {
+                ...response,
+                session,
+                readOnly: this.isRfid(index),
+                values: { material, color, brand, name },
+            }
+        } catch {
+            this.error = String(this.$t('Panels.CfsPanel.ProfileUnavailable'))
+        } finally {
+            this.pending = false
+        }
+    }
+
+    async saveProfile() {
+        const profile = this.profile
+        if (!profile || profile.readOnly || this.pending) return
+        if (profile.topology !== this.api.topology || profile.session !== this.api.session_id) {
+            this.error = String(this.$t('Panels.CfsPanel.ProfileUnavailable'))
+            return
+        }
+        if (typeof profile.slot === 'number' && this.isRfid(profile.slot)) {
+            profile.readOnly = true
+            this.error = String(this.$t('Panels.CfsPanel.ViewRfid'))
+            return
+        }
+        this.pending = true
+        this.error = ''
+        try {
+            const response = await this.$socket.emitAndWait('printer.box.api.profile', {
+                request: {
+                    api_version: 1,
+                    slot: profile.slot,
+                    topology: profile.topology,
+                    if_revision: profile.revision,
+                    changes: profile.values,
+                },
+            })
+            if (response.ok) this.profile = null
+            else this.error = response.error.message
+        } catch {
+            this.error = String(this.$t('Panels.CfsPanel.ProfileUnavailable'))
+        } finally {
+            this.pending = false
+        }
+    }
+
+    async submit(action: CfsAction, index = this.selectedIndex) {
+        const slot = index === null ? undefined : this.slotByIndex[index]
+        if (!slot || !this.canSubmit(action, slot)) return
+        if (action === 'load' && (!slot.present || slot.index === this.box.loaded_slot)) return
+        if (action === 'unload' && slot.index !== this.box.loaded_slot) return
+        if (action === 'rfid_refresh' && (slot.external || !slot.present)) return
+
+        const request = {
+            api_version: 1 as const,
+            request_id: this.api.next_request_id,
+            topology: this.api.topology,
+            operation: action,
+            slot: slot.external ? ('external' as const) : slot.index,
+        }
+        this.pending = true
+        this.error = ''
+        try {
+            const response = await this.$socket.emitAndWait('printer.box.api.submit', { request })
+            if (response.ok) this.lastOperation = response.operation
+            else this.error = response.error.message
+        } catch {
+            this.error = String(this.$t('Panels.CfsPanel.CheckFilament'))
+        } finally {
+            this.pending = false
+        }
+    }
+
+    async cancel(requestId: string) {
+        if (this.pending || !this.klipperReadyForGui) return
+
+        this.pending = true
+        this.error = ''
+        try {
+            const response = await this.$socket.emitAndWait('printer.box.api.cancel', {
+                request: { api_version: 1, request_id: requestId },
+            })
+            if (!response.ok) this.error = response.error.message
+        } catch {
+            this.error = String(this.$t('Panels.CfsPanel.CheckFilament'))
+        } finally {
+            this.pending = false
+        }
+    }
+}
+</script>
+
+<style scoped>
+.cfs-layout {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.cfs-holder,
+.cfs-unit {
+    min-width: 0;
+}
+
+.cfs-holder {
+    flex: 1 1 0;
+    border: 1px solid #80808060;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+.cfs-unit {
+    flex: 4 1 0;
+    display: flex;
+}
+
+.cfs-holder-selected {
+    border-color: var(--v-primary-base);
+}
+
+.cfs-source {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+}
+
+.cfs-slot-heading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    font-size: 0.8rem;
+}
+
+.cfs-slot-name {
+    text-align: center;
+    white-space: normal;
+    line-height: 1;
+    font-size: 0.7rem;
+}
+
+.cfs-loaded {
+    color: var(--v-primary-base);
+    position: absolute;
+    top: 2px;
+    right: 3px;
+}
+
+.cfs-selectors {
+    gap: 4px;
+}
+
+.cfs-selectors .v-btn {
+    flex-basis: 0;
+    min-width: 0;
+    height: 40px;
+}
+
+.cfs-selectors ::v-deep .v-btn__content {
+    flex-wrap: wrap;
+    row-gap: 3px;
+    width: 100%;
+}
+
+.cfs-selector-swatches {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 3px;
+}
+
+.cfs-selector-swatches > span {
+    width: 7px;
+    height: 7px;
+    border: 1px solid #808080;
+    border-radius: 50%;
+}
+
+.cfs-selector-swatches > .cfs-swatch-filled {
+    background: var(--spool-color, #8d9299);
+}
+
+.cfs-cover {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 9px 9px 5px 5px;
+    background: rgba(128, 128, 128, 0.1);
+}
+
+.cfs-slot.v-btn {
+    min-width: 0;
+    height: auto;
+    min-height: 86px;
+    padding: 4px 0;
+    align-items: flex-start;
+    text-transform: none;
+}
+
+.cfs-slot ::v-deep .v-btn__content {
+    flex-direction: column;
+    min-width: 0;
+    width: 100%;
+}
+
+/* Front flange, wound filament and center bore. */
+.cfs-spool {
+    --spool-color: #8d9299;
+    display: block;
+    width: min(38px, 86%);
+    aspect-ratio: 1;
+    position: relative;
+    margin: 3px auto 5px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        #15171b 0 15%,
+        #a7aeb8 16% 22%,
+        #363c45 23% 35%,
+        var(--spool-color) 36% 65%,
+        #22262c 66% 76%,
+        #6c7480 77% 83%,
+        #353a42 84%
+    );
+    border: 1px solid #929aa6;
+    box-shadow: 2px 2px 0 #282d34;
+}
+
+.cfs-spool:not(.cfs-spool-empty)::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: repeating-conic-gradient(transparent 0deg 105deg, #1d222c 107deg 120deg);
+    mask-image: radial-gradient(circle, transparent 33%, black 35% 59%, transparent 61%);
+    content: '';
+}
+
+.cfs-spool-empty {
+    border-style: dashed;
+    opacity: 0.45;
+    background: transparent;
+    box-shadow: none;
+}
+
+.cfs-material {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+    text-align: center;
+    font-size: 0.7rem;
+}
+.cfs-profile-list .v-list-item {
+    border: 1px solid #80808055;
+    border-radius: 6px;
+    margin-bottom: 7px;
+    min-height: 46px;
+}
+
+.cfs-profile-color {
+    width: 22px;
+    height: 22px;
+    border: 1px solid #808080;
+    border-radius: 50%;
+}
+
+.cfs-material-options {
+    max-height: 220px;
+    overflow: auto;
+}
+
+.cfs-color-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.cfs-color-grid .v-btn {
+    min-width: 0;
+    padding: 0;
+}
+</style>

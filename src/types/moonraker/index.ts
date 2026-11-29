@@ -26,6 +26,7 @@
  * 'method.without.params': () => Promise<{ data: string[] }>
  */
 
+import type { CfsRPC } from '@/components/panels/cfs/protocol'
 import type { ServerRPC } from './ServerRPC'
 import type { PrinterRPC } from './PrinterRPC'
 import type { MachineRPC } from './MachineRPC'
@@ -33,7 +34,7 @@ import type { MachineRPC } from './MachineRPC'
 /**
  * Combined Moonraker RPC Interface containing all method categories.
  */
-export interface MoonrakerRPCInterface extends ServerRPC, PrinterRPC, MachineRPC {}
+export interface MoonrakerRPCInterface extends ServerRPC, PrinterRPC, MachineRPC, CfsRPC {}
 
 /**
  * Union type of all available RPC method names.
