@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import Vue from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
+import type { CfsAction, CfsApiStatus, CfsBox, CfsPrinterStatus } from '@/components/panels/cfs/protocol'
+
+interface CfsPanelInstance extends Vue {
+    selectedIndex: number | null
+    visibleUnit: CfsBox | undefined
+    slotColor(index: number, online: boolean): string | undefined
+    selectUnit(address: number): void
+    select(index: number): void
+    submit(action: CfsAction, index?: number): Promise<void>
+    isRfid(index: number): boolean
+    openProfile(index: number): Promise<void>
+    saveProfile(): Promise<void>
+    isLoaded(index: number): boolean
+}
+
+function fixture() {
+    const api = Vue.observable<CfsApiStatus>({
+        api_version: 1,
+        session_id: 'test',
+        next_request_id: 'test:1',
+        topology: 'connected-boxes',
+        backend_ready: true,
+        active_request_id: null,
+        capabilities: { operations: ['load', 'unload', 'rfid_refresh'] },
+        results: [],
+    })
+    const box: CfsPrinterStatus = {
+        data_ready: true,
+        loaded_slot: null,
+        boxes: Array.from({ length: 4 }, (_, unit) => ({
+            address: unit + 1,
+            online: true,
+            slots: Array.from({ length: 4 }, (_, slot) => unit * 4 + slot),
+            temp_c: null,
+            humidity_pct: null,
+            fault: null,
+        })),
+        slots: Array.from({ length: 17 }, (_, index) => ({
+            index,
+            present: true,
+            loaded: false,
+            material: 'PETG',
+            color: '#12ABEF',
+            name: '',
+            external: index === 16,
+        })),
+        recovery: { blocked: false, reason: null },
+        operation: null,
+    }
+
+    const emitAndWait = vi.fn().mockResolvedValue({ ok: false, error: { message: 'Test response' } })
+    const panel = new CfsPanel({
+        beforeCreate() {
+            Object.assign(this, {
+                $store: {
+                    state: {
+                        printer: { box, box_api: api },
+                        server: { klippy_connected: true, klippy_state: 'ready' },
+                        socket: { isConnected: true },
+                    },
+                },
+                $socket: { emitAndWait },
+                $t: (key: string) => key,
+            })
+        },
+    })
+    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait }
+}
+
+describe('K2 CFS dashboard', () => {
+    it('refreshes the chosen slot without changing the selected spool', async () => {
+        const { panel, emitAndWait } = fixture()
+        panel.select(16)
+        await panel.submit('rfid_refresh', 15)
+        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'rfid_refresh', slot: 15 }),
+        })
+        expect(panel.selectedIndex).toBe(16)
+        panel.$destroy()
+    })
+
+    it('marks only the loaded slot, including after switching boxes', () => {
+        const { panel, box } = fixture()
+        box.loaded_slot = 15
+        panel.selectUnit(2)
+        expect(panel.isLoaded(7)).toBe(false)
+        panel.selectUnit(4)
+        expect(panel.isLoaded(15)).toBe(true)
+        panel.$destroy()
+    })
+
+    it('treats live RFID metadata as read only and saves manual profiles with their revision', async () => {
+        const { panel, box, emitAndWait } = fixture()
+        const profile = { material: 'PETG', color: '#12ABEF', brand: '', name: '' }
+        emitAndWait.mockResolvedValue({
+            ok: true,
+            slot: 15,
+            topology: 'connected-boxes',
+            revision: 'profile-1',
+            profile,
+        })
+        box.slots[15].rfid_percent = 0
+        expect(panel.isRfid(15)).toBe(true)
+        await panel.openProfile(15)
+        await panel.saveProfile()
+        expect(emitAndWait).toHaveBeenCalledTimes(1)
+
+        box.slots[15].rfid_percent = null
+        await panel.openProfile(15)
+        await panel.saveProfile()
+        expect(emitAndWait).toHaveBeenLastCalledWith('printer.box.api.profile', {
+            request: {
+                api_version: 1,
+                slot: 15,
+                topology: 'connected-boxes',
+                if_revision: 'profile-1',
+                changes: profile,
+            },
+        })
+        panel.$destroy()
+    })
+
+    it('uses each box slot’s reported color and suppresses unavailable colors', () => {
+        const { panel, box } = fixture()
+        box.slots[0].color = '#30b7aa'
+        box.slots[15].color = '8070da'
+        expect(panel.slotColor(0, true)).toBe('#30b7aa')
+        expect(panel.slotColor(15, true)).toBe('#8070da')
+        expect(panel.slotColor(15, false)).toBeUndefined()
+
+        box.slots[15].present = false
+        expect(panel.slotColor(15, true)).toBeUndefined()
+        panel.$destroy()
+    })
+
+    it('prioritizes the external spool even when a CFS is feeding', () => {
+        const { panel, box } = fixture()
+        box.loaded_slot = 15
+        expect(panel.selectedIndex).toBe(16)
+        expect(panel.visibleUnit?.address).toBe(4)
+        panel.$destroy()
+    })
+
+    it('clears the chosen spool when switching between CFS units', async () => {
+        const { panel, emitAndWait } = fixture()
+        panel.select(15)
+        panel.selectUnit(2)
+        expect(panel.visibleUnit?.slots).toEqual([4, 5, 6, 7])
+        expect(panel.selectedIndex).toBeNull()
+        await panel.submit('load')
+        expect(emitAndWait).not.toHaveBeenCalled()
+
+        panel.select(16)
+        expect(panel.selectedIndex).toBe(16)
+        panel.$destroy()
+    })
+
+    it('uses the global physical index for the last slot on box four', async () => {
+        const { panel, emitAndWait } = fixture()
+        panel.select(15)
+        await panel.submit('load')
+        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+            request: {
+                api_version: 1,
+                request_id: 'test:1',
+                topology: 'connected-boxes',
+                operation: 'load',
+                slot: 15,
+            },
+        })
+        panel.$destroy()
+    })
+
+    it('uses the external token to unload the external spool', async () => {
+        const { panel, box, emitAndWait } = fixture()
+        box.loaded_slot = 16
+        panel.select(16)
+        await panel.submit('unload')
+        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'unload', slot: 'external' }),
+        })
+        panel.$destroy()
+    })
+
+    it('does not submit work using a selection made before the topology changed', async () => {
+        const { panel, api, emitAndWait } = fixture()
+        panel.select(15)
+        expect(panel.selectedIndex).toBe(15)
+        api.topology = 'reconnected'
+        await panel.submit('load')
+        expect(emitAndWait).not.toHaveBeenCalled()
+        panel.$destroy()
+    })
+})
