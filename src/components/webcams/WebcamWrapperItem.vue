@@ -33,12 +33,11 @@
         <webrtc-go2rtc-async v-else-if="service === 'webrtc-go2rtc'" :cam-settings="webcam" :printer-url="printerUrl" />
         <p v-else class="text-center py-3 font-italic">{{ $t('Panels.WebcamPanel.UnknownWebcamService') }}</p>
         <button
-            v-if="printerUrl === null && chamberLight !== undefined"
+            v-if="klipperReadyForGui && printerUrl === null && chamberLight !== undefined"
             type="button"
             class="webcam-chamber-light"
             :aria-label="$t('Panels.WebcamPanel.ChamberLight').toString()"
             :aria-pressed="chamberLight > 0"
-            :disabled="!klipperReadyForGui"
             @click.stop="toggleChamberLight">
             <v-icon color="white">{{ chamberLight > 0 ? mdiLightbulbOn : mdiLightbulbOutline }}</v-icon>
         </button>
