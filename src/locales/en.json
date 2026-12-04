@@ -1125,6 +1125,7 @@
         "WebcamPanel": {
             "All": "All",
             "BrowserNotSupported": "Your browser does not support this webcam type.",
+            "ChamberLight": "Chamber light",
             "ConnectingTo": "Connecting to {url}",
             "Disconnected": "Disconnected",
             "ErrorWhileConnecting": "Error while connecting to {url}",
