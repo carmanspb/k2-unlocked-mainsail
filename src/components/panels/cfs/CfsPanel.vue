@@ -1,5 +1,10 @@
 <template>
-    <panel :title="$t('Panels.CfsPanel.Headline')" :icon="mdiMulticast" :collapsible="true" card-class="cfs-panel">
+    <panel
+        v-if="klipperReadyForGui"
+        :title="$t('Panels.CfsPanel.Headline')"
+        :icon="mdiMulticast"
+        :collapsible="true"
+        card-class="cfs-panel">
         <v-card-text class="pt-1">
             <v-alert v-if="!box.data_ready" dense text type="info">{{ $t('Panels.CfsPanel.Waiting') }}</v-alert>
             <v-alert v-if="box.recovery.blocked" dense text type="warning">
