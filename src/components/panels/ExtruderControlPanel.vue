@@ -191,6 +191,8 @@ export default class ExtruderControlPanel extends Mixins(BaseMixin, ControlMixin
     }
 
     get showTools(): boolean {
+        const printer = this.$store.state.printer
+        if (printer?.box_api?.api_version === 1 && printer.box) return false
         if (this.toolchangeMacros.length < 1) return false
 
         return this.$store.state.gui.view.extruder.showTools ?? true
