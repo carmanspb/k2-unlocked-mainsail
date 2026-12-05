@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import Vue from 'vue'
+import Vue, { type VNode } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
 import type { CfsAction, CfsApiStatus, CfsBox, CfsPrinterStatus } from '@/components/panels/cfs/protocol'
 
 interface CfsPanelInstance extends Vue {
+    _render(): VNode
     selectedIndex: number | null
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
@@ -52,6 +53,8 @@ function fixture() {
         operation: null,
     }
 
+    const server = Vue.observable({ klippy_connected: true, klippy_state: 'ready' })
+    const socket = Vue.observable({ isConnected: true })
     const emitAndWait = vi.fn().mockResolvedValue({ ok: false, error: { message: 'Test response' } })
     const panel = new CfsPanel({
         beforeCreate() {
@@ -59,8 +62,8 @@ function fixture() {
                 $store: {
                     state: {
                         printer: { box, box_api: api },
-                        server: { klippy_connected: true, klippy_state: 'ready' },
-                        socket: { isConnected: true },
+                        server,
+                        socket,
                     },
                 },
                 $socket: { emitAndWait },
@@ -68,10 +71,30 @@ function fixture() {
             })
         },
     })
-    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait }
+    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait, server, socket }
 }
 
 describe('K2 CFS dashboard', () => {
+    it('hides the entire panel when Klipper is unavailable and restores it on recovery', () => {
+        const { panel, server, socket } = fixture()
+        const render = () => panel._render()
+
+        expect(render().isComment).toBe(false)
+        for (const state of ['startup', 'shutdown', 'error']) {
+            server.klippy_state = state
+            expect(render().isComment).toBe(true)
+        }
+        server.klippy_state = 'ready'
+        server.klippy_connected = false
+        expect(render().isComment).toBe(true)
+        server.klippy_connected = true
+        socket.isConnected = false
+        expect(render().isComment).toBe(true)
+        socket.isConnected = true
+        expect(render().isComment).toBe(false)
+        panel.$destroy()
+    })
+
     it('refreshes the chosen slot without changing the selected spool', async () => {
         const { panel, emitAndWait } = fixture()
         panel.select(16)
