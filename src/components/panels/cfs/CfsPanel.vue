@@ -603,7 +603,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
                 ...response,
                 session,
                 readOnly: this.isRfid(index),
-                values: { material, color, brand, name },
+                values: { material, color, brand, name, target_temp: undefined },
             }
         } catch {
             this.error = String(this.$t('Panels.CfsPanel.ProfileUnavailable'))

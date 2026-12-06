@@ -14,6 +14,7 @@ interface CfsPanelInstance extends Vue {
     _render(): VNode
     filteredMaterials: CfsMaterialPreset[]
     chooseMaterial(preset: CfsMaterialPreset): void
+    profileTemperature: number | null | undefined
     selectedIndex: number | null
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
@@ -104,11 +105,13 @@ describe('K2 CFS dashboard', () => {
             slot: 'external',
             topology: api.topology,
             revision: 'revision',
-            profile: { material: '', color: '#12ABEF', brand: '', name: '' },
+            profile: { material: 'PLA', color: '#12ABEF', brand: '', name: '', target_temperature: 220 },
         })
         await panel.openProfile(16)
         expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['Hyper PLA'])
+        expect(panel.profileTemperature).toBe(220)
         panel.chooseMaterial(panel.filteredMaterials[0])
+        expect(panel.profileTemperature).toBe(215)
         await panel.saveProfile()
         expect(emitAndWait.mock.calls.at(-1)?.slice(0, 2)).toEqual([
             'printer.box.api.profile',
@@ -196,7 +199,7 @@ describe('K2 CFS dashboard', () => {
                 slot: 15,
                 topology: 'connected-boxes',
                 if_revision: 'profile-1',
-                changes: profile,
+                changes: { ...profile, target_temp: undefined },
             },
         })
         panel.$destroy()
