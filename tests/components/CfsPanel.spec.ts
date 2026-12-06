@@ -2,10 +2,18 @@
 import Vue, { type VNode } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
-import type { CfsAction, CfsApiStatus, CfsBox, CfsPrinterStatus } from '@/components/panels/cfs/protocol'
+import type {
+    CfsAction,
+    CfsApiStatus,
+    CfsBox,
+    CfsMaterialPreset,
+    CfsPrinterStatus,
+} from '@/components/panels/cfs/protocol'
 
 interface CfsPanelInstance extends Vue {
     _render(): VNode
+    filteredMaterials: CfsMaterialPreset[]
+    chooseMaterial(preset: CfsMaterialPreset): void
     selectedIndex: number | null
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
@@ -53,6 +61,12 @@ function fixture() {
         operation: null,
     }
 
+    const printer = Vue.observable({
+        box,
+        box_api: api,
+        filament_catalog: undefined as { presets: Record<string, CfsMaterialPreset> } | undefined,
+        configfile: { settings: { extruder: { min_extrude_temp: 170, max_temp: 300 } } },
+    })
     const server = Vue.observable({ klippy_connected: true, klippy_state: 'ready' })
     const socket = Vue.observable({ isConnected: true })
     const emitAndWait = vi.fn().mockResolvedValue({ ok: false, error: { message: 'Test response' } })
@@ -61,7 +75,7 @@ function fixture() {
             Object.assign(this, {
                 $store: {
                     state: {
-                        printer: { box, box_api: api },
+                        printer,
                         server,
                         socket,
                     },
@@ -71,10 +85,51 @@ function fixture() {
             })
         },
     })
-    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait, server, socket }
+    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait, server, socket, printer }
 }
 
 describe('K2 CFS dashboard', () => {
+    it('falls back to generic materials and saves supported presets on the external spool', async () => {
+        const { panel, printer, api, emitAndWait } = fixture()
+        expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['ABS', 'ASA', 'PETG', 'PLA'])
+        api.capabilities.profile_write = ['target_temp']
+        printer.filament_catalog = {
+            presets: {
+                'rfid-01001': { name: 'Hyper PLA', material: 'PLA', brand: 'Creality', target_temp: 215 },
+                'rfid-00017': { name: 'Generic PPS', material: 'PPS', target_temp: 335 },
+            },
+        }
+        emitAndWait.mockResolvedValue({
+            ok: true,
+            slot: 'external',
+            topology: api.topology,
+            revision: 'revision',
+            profile: { material: '', color: '#12ABEF', brand: '', name: '' },
+        })
+        await panel.openProfile(16)
+        expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['Hyper PLA'])
+        panel.chooseMaterial(panel.filteredMaterials[0])
+        await panel.saveProfile()
+        expect(emitAndWait.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+            'printer.box.api.profile',
+            {
+                request: {
+                    api_version: 1,
+                    slot: 'external',
+                    topology: api.topology,
+                    if_revision: 'revision',
+                    changes: {
+                        material: 'PLA',
+                        brand: 'Creality',
+                        name: 'Hyper PLA',
+                        color: '#12ABEF',
+                        target_temp: 215,
+                    },
+                },
+            },
+        ])
+    })
+
     it('hides the entire panel when Klipper is unavailable and restores it on recovery', () => {
         const { panel, server, socket } = fixture()
         const render = () => panel._render()

@@ -22,7 +22,7 @@ export interface CfsPrinterStatus {
     data_ready: boolean
     loaded_slot: number | null
     boxes: CfsBox[]
-    materials?: Record<string, unknown>
+    materials?: Record<string, { target_temp: number | null }>
     slots: CfsSlot[]
     recovery: { blocked: boolean; reason: string | null }
     operation: { state: string; message: string | null } | null
@@ -48,7 +48,7 @@ export interface CfsApiStatus {
     topology: string
     backend_ready: boolean
     active_request_id: string | null
-    capabilities: { operations: CfsAction[] }
+    capabilities: { operations: CfsAction[]; profile_write?: string[] }
     results: CfsOperation[]
 }
 
@@ -61,11 +61,19 @@ type CfsResponse =
     | { ok: true; api_version: 1; operation: CfsOperation }
     | { ok: false; api_version: 1; error: { code: string; message: string } }
 
+export interface CfsMaterialPreset {
+    name: string
+    material: string
+    brand?: string
+    target_temp?: number | null
+}
+
 export interface CfsProfileValues {
     material: string
     color: string
     brand: string
     name: string
+    target_temp?: number | null
 }
 
 export interface CfsProfile {

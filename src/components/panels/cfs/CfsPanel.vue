@@ -224,11 +224,7 @@
                                 <v-list-item>
                                     <v-list-item-content>{{ $t('Panels.CfsPanel.NozzleTemp') }}</v-list-item-content>
                                     <v-list-item-action class="my-0">
-                                        {{
-                                            profile.profile.target_temperature == null
-                                                ? '—'
-                                                : profile.profile.target_temperature + ' °C'
-                                        }}
+                                        {{ profileTemperature == null ? '—' : profileTemperature + ' °C' }}
                                     </v-list-item-action>
                                 </v-list-item>
                             </v-list>
@@ -242,9 +238,14 @@
                             <v-list dense class="cfs-material-options py-0">
                                 <v-list-item
                                     v-for="material in filteredMaterials"
-                                    :key="material"
+                                    :key="material.id"
                                     @click="chooseMaterial(material)">
-                                    <v-list-item-content>{{ material }}</v-list-item-content>
+                                    <v-list-item-content>
+                                        <v-list-item-title>{{ material.name }}</v-list-item-title>
+                                        <v-list-item-subtitle v-if="material.target_temp != null">
+                                            {{ material.target_temp }} °C
+                                        </v-list-item-subtitle>
+                                    </v-list-item-content>
                                     <v-icon>{{ mdiChevronRight }}</v-icon>
                                 </v-list-item>
                             </v-list>
@@ -345,6 +346,7 @@ import type {
     CfsSlot,
     CfsProfile,
     CfsProfileValues,
+    CfsMaterialPreset,
 } from './protocol'
 
 @Component
@@ -505,27 +507,79 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         return spoolColor(this.profile?.values.color)
     }
 
-    get filteredMaterials() {
-        const materials = new Set(Object.keys(this.box.materials ?? {}))
-        if (this.profile?.values.material) materials.add(this.profile.values.material)
-        return [...materials].sort().filter((material) => {
-            if (this.materialGroup === 'All') return true
-            if (this.materialGroup === 'Other') {
-                return !this.materialGroups.slice(1, -1).some((group) => material.toUpperCase().startsWith(group))
-            }
-            return material.toUpperCase().startsWith(this.materialGroup)
-        })
+    get profileTemperature(): number | null | undefined {
+        if (!this.profile) return null
+        const { target_temp, material } = this.profile.values
+        if (target_temp === undefined) return this.profile.profile.target_temperature
+        return target_temp ?? this.box.materials?.[material]?.target_temp
     }
 
-    chooseMaterial(material: string) {
-        if (!this.profile || this.profile.readOnly || !material.trim()) return
-        this.profile.values.material = material.trim()
+    get filamentPresets(): Record<string, CfsMaterialPreset> {
+        // The normal Moonraker object subscription delivers the static Klipper catalog.
+        return this.$store.state.printer.filament_catalog?.presets ?? {}
+    }
+
+    get filteredMaterials(): (CfsMaterialPreset & { id: string })[] {
+        const shipped = this.filamentPresets
+        const families = new Map<string, number | null>()
+        if (!Object.keys(shipped).length) {
+            for (const [material, temp] of Object.entries({ PLA: 220, PETG: 245, ABS: 245, ASA: 245 })) {
+                families.set(material, temp)
+            }
+        }
+        for (const [material, record] of Object.entries(this.box.materials ?? {})) {
+            families.set(material, record.target_temp)
+        }
+        const current = this.profile?.values.material
+        if (
+            current &&
+            !families.has(current) &&
+            !Object.values(shipped).some((preset) => preset.material === current)
+        ) {
+            families.set(current, null)
+        }
+
+        const presets = Object.entries(shipped)
+            .filter(
+                ([id, preset]) => id !== `generic-${preset.material.toLowerCase()}` || !families.has(preset.material)
+            )
+            .map(([id, preset]) => ({ ...preset, id }))
+        for (const [material, target_temp] of families) {
+            presets.push({ id: `family:${material}`, name: material, material, target_temp })
+        }
+
+        const heater = this.$store.state.printer.configfile?.settings?.extruder
+        const minimum = Math.max(170, heater?.min_extrude_temp ?? 170)
+        const maximum = Math.min(350, heater?.max_temp ?? 350)
+        return presets
+            .filter((preset) => {
+                const temp = preset.target_temp
+                if (temp != null && (temp < minimum || temp > maximum)) return false
+                if (this.materialGroup === 'All') return true
+                const family = preset.material.toUpperCase()
+                if (this.materialGroup === 'Other') {
+                    return !this.materialGroups.slice(1, -1).some((group) => family.startsWith(group))
+                }
+                return family.startsWith(this.materialGroup)
+            })
+            .sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    chooseMaterial(preset: CfsMaterialPreset) {
+        if (!this.profile || this.profile.readOnly) return
+        const values = this.profile.values
+        values.material = preset.material
+        values.name = preset.name === preset.material ? '' : preset.name
+        values.brand = preset.brand ?? ''
+        if (this.api.capabilities.profile_write?.includes('target_temp'))
+            values.target_temp = preset.target_temp ?? null
         this.profilePage = 'details'
     }
 
     resetProfile() {
         if (!this.profile || this.profile.readOnly) return
         this.profile.values = { material: '', color: '', brand: '', name: '' }
+        if (this.api.capabilities.profile_write?.includes('target_temp')) this.profile.values.target_temp = null
     }
 
     async openProfile(index: number) {
