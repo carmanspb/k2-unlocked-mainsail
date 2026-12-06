@@ -14,6 +14,7 @@ interface CfsPanelInstance extends Vue {
     _render(): VNode
     filteredMaterials: CfsMaterialPreset[]
     chooseMaterial(preset: CfsMaterialPreset): void
+    resetProfile(): void
     profileTemperature: number | null | undefined
     selectedIndex: number | null
     visibleUnit: CfsBox | undefined
@@ -131,6 +132,12 @@ describe('K2 CFS dashboard', () => {
                 },
             },
         ])
+        await panel.openProfile(16)
+        panel.resetProfile()
+        panel.chooseMaterial(panel.filteredMaterials[0])
+        expect(panel.profileTemperature).toBe(215)
+        panel.chooseMaterial({ name: 'Other PLA', material: 'PLA', target_temp: 225 })
+        expect(panel.profileTemperature).toBe(225)
     })
 
     it('hides the entire panel when Klipper is unavailable and restores it on recovery', () => {
