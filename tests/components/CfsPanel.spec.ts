@@ -16,6 +16,8 @@ interface CfsPanelInstance extends Vue {
     chooseMaterial(preset: CfsMaterialPreset): void
     resetProfile(): void
     profileTemperature: number | null | undefined
+    profilePage: 'details' | 'material' | 'color'
+    profile: { readOnly: boolean } | null
     selectedIndex: number | null
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
@@ -209,6 +211,34 @@ describe('K2 CFS dashboard', () => {
                 changes: { ...profile, target_temp: undefined },
             },
         })
+        panel.$destroy()
+    })
+
+    it('opens each newly loaded spool on the details page after dismissing a picker', async () => {
+        const { panel, box, emitAndWait } = fixture()
+        emitAndWait.mockResolvedValue({
+            ok: true,
+            slot: 16,
+            topology: 'connected-boxes',
+            revision: 'profile-1',
+            profile: { material: 'PETG', color: '#12ABEF', brand: '', name: '' },
+        })
+        await panel.openProfile(16)
+        for (const page of ['material', 'color'] as const) {
+            panel.profilePage = page
+            panel.profile = null
+            box.slots[15].rfid_percent = 0
+            emitAndWait.mockResolvedValue({
+                ok: true,
+                slot: 15,
+                topology: 'connected-boxes',
+                revision: 'profile-2',
+                profile: { material: 'PETG', color: '#12ABEF', brand: '', name: '' },
+            })
+            await panel.openProfile(15)
+            expect(panel.profile?.readOnly).toBe(true)
+            expect(panel.profilePage).toBe('details')
+        }
         panel.$destroy()
     })
 
