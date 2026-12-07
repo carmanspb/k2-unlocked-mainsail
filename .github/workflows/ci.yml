@@ -30,7 +30,7 @@ jobs:
 
   build:
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.build == 'true')
     name: Build
     runs-on: ubuntu-latest
     steps:
@@ -90,7 +90,7 @@ jobs:
 
   vitest:
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.build == 'true')
     name: Vitest
     runs-on: ubuntu-latest
     steps:
