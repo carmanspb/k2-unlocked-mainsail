@@ -236,7 +236,7 @@ describe('K2 CFS dashboard', () => {
                 profile: { material: 'PETG', color: '#12ABEF', brand: '', name: '' },
             })
             await panel.openProfile(15)
-            expect(panel.profile?.readOnly).toBe(true)
+            expect(panel.profile).toMatchObject({ readOnly: true })
             expect(panel.profilePage).toBe('details')
         }
         panel.$destroy()
