@@ -604,6 +604,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
             }
             if (response.topology !== this.api.topology || session !== this.api.session_id) return
             const { material, color, brand, name } = response.profile
+            this.profilePage = 'details'
             this.profile = {
                 ...response,
                 session,
