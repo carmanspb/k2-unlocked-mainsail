@@ -1,0 +1,103 @@
+export interface CfsSlot {
+    index: number
+    present: boolean
+    loaded: boolean
+    material: string
+    color: string
+    name: string
+    external: boolean
+    rfid_percent?: number | null
+}
+
+export interface CfsBox {
+    address: number
+    online: boolean
+    slots: number[]
+    temp_c: number | null
+    humidity_pct: number | null
+    fault: { title: string; message: string } | null
+}
+
+export interface CfsPrinterStatus {
+    data_ready: boolean
+    loaded_slot: number | null
+    boxes: CfsBox[]
+    materials?: Record<string, { target_temp: number | null }>
+    slots: CfsSlot[]
+    recovery: { blocked: boolean; reason: string | null }
+    operation: { state: string; message: string | null } | null
+}
+
+export type CfsAction = 'load' | 'unload' | 'rfid_refresh'
+
+export interface CfsOperation {
+    request_id: string
+    request: { operation: CfsAction }
+    state: string
+    terminal: boolean
+    cancel_requested: boolean
+    uncertain: boolean
+    progress: { message: string | null } | null
+    error: { code: string; message: string } | null
+}
+
+export interface CfsApiStatus {
+    api_version: number
+    session_id: string
+    next_request_id: string
+    topology: string
+    backend_ready: boolean
+    active_request_id: string | null
+    capabilities: { operations: CfsAction[]; profile_write?: string[] }
+    results: CfsOperation[]
+}
+
+interface RequestIdentity {
+    api_version: 1
+    request_id: string
+}
+
+type CfsResponse =
+    | { ok: true; api_version: 1; operation: CfsOperation }
+    | { ok: false; api_version: 1; error: { code: string; message: string } }
+
+export interface CfsMaterialPreset {
+    name: string
+    material: string
+    brand?: string
+    target_temp?: number | null
+}
+
+export interface CfsProfileValues {
+    material: string
+    color: string
+    brand: string
+    name: string
+    target_temp?: number | null
+}
+
+export interface CfsProfile {
+    slot: number | 'external'
+    topology: string
+    revision: string
+    profile: CfsProfileValues & { target_temperature?: number | null }
+}
+
+export interface CfsRPC {
+    'printer.box.api.profile': (params: {
+        request: { api_version: 1; slot: number | 'external' } & (
+            { changes?: never } | { topology: string; if_revision: string; changes: CfsProfileValues }
+        )
+    }) => Promise<({ ok: true } & CfsProfile) | Extract<CfsResponse, { ok: false }>>
+
+    'printer.box.api.submit': (params: {
+        request: RequestIdentity & { topology: string; operation: CfsAction; slot: number | 'external' }
+    }) => Promise<CfsResponse>
+    'printer.box.api.cancel': (params: { request: RequestIdentity }) => Promise<CfsResponse>
+}
+
+export function spoolColor(color?: string) {
+    if (!color || !/^#?[a-f\d]{6}$/i.test(color)) return undefined
+
+    return '#' + color.replace(/^#/, '')
+}
