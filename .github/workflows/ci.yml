@@ -7,8 +7,30 @@ on:
     branches: [develop]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: mainsail-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Check build inputs
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-changes@5792c2ac7e37ec2ca557749f7280c442c0b29651
+
   build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Build
     runs-on: ubuntu-latest
     steps:
@@ -19,6 +41,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -33,6 +56,7 @@ jobs:
           path: dist/mainsail.zip
 
   cypress:
+    needs: build
     name: Cypress Tests
     runs-on: ubuntu-latest
     steps:
@@ -43,19 +67,30 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build the application
-        run: npm run build
+      - name: Download the verified application build
+        uses: actions/download-artifact@v5
+        with:
+          name: mainsail-latest.zip
+          path: dist
+
+      - name: Extract the application build
+        run: unzip -q dist/mainsail.zip -d dist
 
       - name: Cypress run
         uses: cypress-io/github-action@v6
         with:
+          install: false
           start: npm run preview
+          wait-on: http://127.0.0.1:4173
 
   vitest:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Vitest
     runs-on: ubuntu-latest
     steps:
@@ -66,6 +101,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
