@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "repository": "carmanspb/k2-unlocked-mainsail",
+  "release_tag": "v2.19.0-alpha.1",
+  "starting_tag": "",
+  "commit": "03894985217142031a69d410092c58d2ebe7d6ab",
+  "requires": []
+}
