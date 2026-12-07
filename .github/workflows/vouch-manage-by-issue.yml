@@ -17,6 +17,7 @@ jobs:
         with:
           ref: 'develop'
           token: ${{ secrets.VOUCH_TOKEN }}
+          persist-credentials: false
 
       - name: Setup Vouch CLI-Tool
         uses: mitchellh/vouch/action/setup-vouch@v1
@@ -34,14 +35,23 @@ jobs:
           echo "$output"
           echo "status=$(echo "$output" | tail -n1)" >> "$GITHUB_OUTPUT"
 
-      - name: Commit & Push VOUCHED.td file
+      - name: Propose contributor registry update
         if: steps.vouch.outputs.status != 'unchanged'
-        uses: EndBug/add-and-commit@v10
-        with:
-          add: '.github/VOUCHED.td'
-          default_author: github_actions
-          message: 'chore(vouch): update VOUCHED contributors'
-          push: true
+        env:
+          GH_TOKEN: ${{ secrets.VOUCH_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if git diff --quiet -- .github/VOUCHED.td; then exit 0; fi
+          branch="ci/vouch-update-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .github/VOUCHED.td
+          git commit -s -m 'chore(vouch): update contributor registry'
+          git -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          gh pr create --base develop --head "$branch" \
+            --title 'chore(vouch): update contributor registry' \
+            --body 'Update the contributor registry from the authorized vouch command.'
 
       - name: Add reaction to comment
         if: steps.vouch.outputs.status != 'unchanged'
