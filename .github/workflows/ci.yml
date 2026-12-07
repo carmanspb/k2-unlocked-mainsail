@@ -57,6 +57,7 @@ jobs:
 
   cypress:
     needs: build
+    if: always() && !cancelled() && needs.build.result == 'success'
     name: Cypress Tests
     runs-on: ubuntu-latest
     steps:
