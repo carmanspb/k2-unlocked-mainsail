@@ -89,7 +89,7 @@ export default class WebcamWrapperItem extends Mixins(BaseMixin) {
         const value = this.chamberLight
         if (!this.klipperReadyForGui || value === undefined || this.printerUrl !== null) return
 
-        const outputs = this.$store.getters['printer/getMiscellaneous'] as {
+        const outputs = this.$store.getters['printer/miscellaneous'] as {
             name: string
             type: string
             scale: number
@@ -97,8 +97,7 @@ export default class WebcamWrapperItem extends Mixins(BaseMixin) {
         const scale =
             outputs.find((output) => output.name === 'chamber_led' && output.type === 'output_pin')?.scale ?? 1
         const script = `SET_PIN PIN=chamber_led VALUE=${value > 0 ? 0 : scale}`
-        this.$store.dispatch('server/addEvent', { message: script, type: 'command' })
-        this.$socket.emit('printer.gcode.script', { script })
+        this.$store.dispatch('printer/sendGcode', script)
     }
 }
 </script>
