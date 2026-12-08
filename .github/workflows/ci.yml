@@ -2,13 +2,49 @@ name: CI
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]
   pull_request:
-    branches: [develop]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: mainsail-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Check build inputs
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-changes@4cba0c3eb6f35ab5204b80be6c57fed6b1826bc0
+        with:
+          ignored-paths: |
+            .github/workflows/*
+            .github/rulesets/*
+            .github/actions/prepare-candidate-payload/*
+            .github/ISSUE_TEMPLATE/*
+            .github/CODEOWNERS
+            .github/pull_request_template.md
+            .github/FUNDING.yml
+            .github/dependabot.yml
+            .github/VOUCHED.td
+            .github/label-actions.yml
+            .github/vouch-pr-unvouched.md
+            .github/agent_docs/*
+            .github/scripts/*
+
   build:
+    needs: changes
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.build == 'true')
     name: Build
     runs-on: ubuntu-latest
     steps:
@@ -19,6 +55,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -33,6 +70,8 @@ jobs:
           path: dist/mainsail.zip
 
   cypress:
+    needs: build
+    if: always() && !cancelled() && needs.build.result == 'success'
     name: Cypress Tests
     runs-on: ubuntu-latest
     steps:
@@ -43,20 +82,51 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build the application
-        run: npm run build
+      - name: Download the verified application build
+        uses: actions/download-artifact@v5
+        with:
+          name: mainsail-latest.zip
+          path: dist
+
+      - name: Extract the application build
+        run: unzip -q dist/mainsail.zip -d dist
 
       - name: Cypress run
         uses: cypress-io/github-action@v6
         with:
+          install: false
           start: npm run preview
 
   vitest:
+    needs: changes
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.build == 'true')
     name: Vitest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+  code-style:
+    needs: changes
+    if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.build == 'true')
+    name: Code style check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -70,5 +140,139 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit tests
-        run: npm run test:unit
+      - name: Run ESLint
+        run: npx eslint --max-warnings 0 .
+
+      - name: Run Prettier
+        run: npx prettier --check .
+
+  check-translations:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.build == 'true'
+    name: Check translations
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Get changed files
+        id: changed-files
+        uses: tj-actions/changed-files@v47.0.1
+        with:
+          files: 'src/locales/*.json'
+
+      - name: Install jq
+        if: steps.changed-files.outputs.any_changed == 'true'
+        run: sudo apt install -y jq
+
+      - name: Install node
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        if: steps.changed-files.outputs.any_changed == 'true'
+        run: npm ci
+
+      - name: Run i18n-extract
+        if: steps.changed-files.outputs.any_changed == 'true'
+        id: i18n-extract
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
+        run: |
+          mkdir ./i18n-extract
+
+          echo "## Language file analysis report" > translation-report.md
+          echo "" >> translation-report.md
+          echo "|File|Missing Keys|Unused Keys|" >> translation-report.md
+          echo "|:---|---:|---:|" >> translation-report.md
+
+          for file in ${CHANGED_FILES}; do
+            locale=$(basename "$file" .json)
+            languageFiles="./src/locales/${locale}.json"
+            outputFile="./i18n-extract/${locale}.json"
+
+            echo "::group::Extracting i18n data for locale: ${locale}"
+
+            npx vue-i18n-extract \
+              --vueFiles './src/**/{*.?(js|ts|vue),.i18nignore}' \
+              --languageFiles "${languageFiles}" \
+              --output "${outputFile}"
+
+            MISSING=$(cat "${outputFile}" | jq '.missingKeys | length')
+            UNUSED=$(cat "${outputFile}" | jq '.unusedKeys | length')
+
+            echo "|${file##*/}|${MISSING}|${UNUSED}|" >> translation-report.md
+
+            echo "::endgroup::"
+          done
+
+      - name: Upload translation report
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: translation-report
+          path: translation-report.md
+
+  bundle-size:
+    needs: build
+    if: github.event_name == 'pull_request' && needs.build.result == 'success'
+    name: Analyze bundle size
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v6
+        with:
+          path: pr
+
+      - name: Check package files changed
+        id: changed-files
+        uses: tj-actions/changed-files@v47.0.1
+        with:
+          path: pr
+          files: |
+            package.json
+            package-lock.json
+
+      - name: Checkout base branch
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - name: Install node
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+
+      - name: Build base branch
+        if: steps.changed-files.outputs.any_changed == 'true'
+        run: |
+          cd base
+          npm ci
+          npm run build
+
+      - name: Download the verified PR application
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/download-artifact@v5
+        with:
+          name: mainsail-latest.zip
+          path: pr/dist
+
+      - name: Extract the verified PR application
+        if: steps.changed-files.outputs.any_changed == 'true'
+        run: unzip -q pr/dist/mainsail.zip -d pr/dist
+
+      - name: Compare bundle sizes
+        if: steps.changed-files.outputs.any_changed == 'true'
+        run: ./base/.github/scripts/compare-bundle-sizes.sh "base/dist/assets" "pr/dist/assets"
+
+      - name: Upload bundle report
+        if: steps.changed-files.outputs.any_changed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: bundle-report
+          path: bundle-report.md

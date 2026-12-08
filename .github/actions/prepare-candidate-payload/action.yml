@@ -1,0 +1,40 @@
+name: Build component candidate payload
+description: Assemble the existing component payload without publishing a release
+inputs:
+  version:
+    description: Selected release tag
+    required: true
+  package-version:
+    description: Numeric package version, separate from the exact release tag
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 20
+        cache: npm
+    - run: npm ci
+      shell: bash
+    - name: Build
+      env:
+        RELEASE_TAG: ${{ inputs.version }}
+        PACKAGE_VERSION: ${{ inputs.package-version }}
+      run: |
+        npm version --no-git-tag-version --allow-same-version "${PACKAGE_VERSION:-${RELEASE_TAG#v}}"
+        npm run build
+      shell: bash
+    - name: Assemble component payload
+      run: |
+        mkdir -p payload release-assets
+        rm dist/mainsail.zip
+        cp packaging/config.json dist/config.json
+        : "${SOURCE_DATE_EPOCH:?Expected the selected source timestamp}"
+        find dist -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+        (cd dist && find . -type f -print | LC_ALL=C sort | zip -X -q ../release-assets/mainsail.zip -@)
+        mv dist/config.json payload/config.json
+        mv dist payload/
+        cp LICENSE payload/
+        tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+          -C payload -cf - . | gzip -n > release-assets/k2-unlocked-mainsail.tar.gz
+      shell: bash
