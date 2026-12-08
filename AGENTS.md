@@ -4,7 +4,7 @@ Start with the [shared K2 Unlocked agent instructions](https://github.com/carman
 
 ## Mainsail-specific rules
 
-Verify that `origin` identifies `carmanspb/k2-unlocked-mainsail`. Target `develop` for standalone K2 Unlocked PRs and the dependency branch for stacked changes. Follow the [Mainsail contribution guide](agent_docs/CONTRIBUTING.md) for Conventional Commits and commit sign-off. Use the shared K2 Unlocked PR workflow for work in this fork.
+Verify that `origin` identifies `carmanspb/k2-unlocked-mainsail`. Target `develop` for standalone K2 Unlocked PRs and the dependency branch for stacked changes. Follow the [Mainsail contribution guide](agent_docs/CONTRIBUTING.md) for Conventional Commits and commit sign-off. Use the shared K2 Unlocked PR workflow for work in this fork. Promote `develop` to `main` with a merge commit. Keep the separate `Upstream_Mainsail` branch pristine, and integrate upstream changes through `develop`. Follow the [shared release pipeline](https://github.com/carmanspb/k2-unlocked/blob/develop/docs/development/package-releases.md).
 
 Mainsail is a Vue 2.7 + TypeScript web interface for Klipper 3D printer firmware, using Vuetify 2, Vuex 3, and Vite.
 

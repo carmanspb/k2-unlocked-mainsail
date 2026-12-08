@@ -4,7 +4,7 @@ run-name: 'PR Comment for run #${{ github.event.workflow_run.id }}'
 
 on:
   workflow_run:
-    workflows: ['PR Checks']
+    workflows: ['CI']
     types: [completed]
 
 jobs:
