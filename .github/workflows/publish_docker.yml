@@ -21,6 +21,8 @@ env:
 
 jobs:
   build-and-push-image:
+    # K2 Unlocked publishes prepared artifacts through the release coordinator.
+    if: github.repository == 'mainsail-crew/mainsail'
     runs-on: ubuntu-latest
     permissions:
       contents: read

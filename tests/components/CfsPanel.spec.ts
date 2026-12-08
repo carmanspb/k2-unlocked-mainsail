@@ -73,7 +73,7 @@ function fixture() {
     })
     const server = Vue.observable({ klippy_connected: true, klippy_state: 'ready' })
     const socket = Vue.observable({ isConnected: true })
-    const emitAndWait = vi.fn().mockResolvedValue({ ok: false, error: { message: 'Test response' } })
+    const request = vi.fn().mockResolvedValue({ ok: false, error: { message: 'Test response' } })
     const panel = new CfsPanel({
         beforeCreate() {
             Object.assign(this, {
@@ -84,17 +84,17 @@ function fixture() {
                         socket,
                     },
                 },
-                $socket: { emitAndWait },
+                $socket: { request },
                 $t: (key: string) => key,
             })
         },
     })
-    return { panel: panel as unknown as CfsPanelInstance, api, box, emitAndWait, server, socket, printer }
+    return { panel: panel as unknown as CfsPanelInstance, api, box, request, server, socket, printer }
 }
 
 describe('K2 CFS dashboard', () => {
     it('falls back to generic materials and saves supported presets on the external spool', async () => {
-        const { panel, printer, api, emitAndWait } = fixture()
+        const { panel, printer, api, request } = fixture()
         expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['ABS', 'ASA', 'PETG', 'PLA'])
         api.capabilities.profile_write = ['target_temp']
         printer.filament_catalog = {
@@ -103,7 +103,7 @@ describe('K2 CFS dashboard', () => {
                 'rfid-00017': { name: 'Generic PPS', material: 'PPS', target_temp: 335 },
             },
         }
-        emitAndWait.mockResolvedValue({
+        request.mockResolvedValue({
             ok: true,
             slot: 'external',
             topology: api.topology,
@@ -116,7 +116,7 @@ describe('K2 CFS dashboard', () => {
         panel.chooseMaterial(panel.filteredMaterials[0])
         expect(panel.profileTemperature).toBe(215)
         await panel.saveProfile()
-        expect(emitAndWait.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+        expect(request.mock.calls.at(-1)?.slice(0, 2)).toEqual([
             'printer.box.api.profile',
             {
                 request: {
@@ -163,10 +163,10 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('refreshes the chosen slot without changing the selected spool', async () => {
-        const { panel, emitAndWait } = fixture()
+        const { panel, request } = fixture()
         panel.select(16)
         await panel.submit('rfid_refresh', 15)
-        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+        expect(request).toHaveBeenCalledWith('printer.box.api.submit', {
             request: expect.objectContaining({ operation: 'rfid_refresh', slot: 15 }),
         })
         expect(panel.selectedIndex).toBe(16)
@@ -184,9 +184,9 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('treats live RFID metadata as read only and saves manual profiles with their revision', async () => {
-        const { panel, box, emitAndWait } = fixture()
+        const { panel, box, request } = fixture()
         const profile = { material: 'PETG', color: '#12ABEF', brand: '', name: '' }
-        emitAndWait.mockResolvedValue({
+        request.mockResolvedValue({
             ok: true,
             slot: 15,
             topology: 'connected-boxes',
@@ -197,12 +197,12 @@ describe('K2 CFS dashboard', () => {
         expect(panel.isRfid(15)).toBe(true)
         await panel.openProfile(15)
         await panel.saveProfile()
-        expect(emitAndWait).toHaveBeenCalledTimes(1)
+        expect(request).toHaveBeenCalledTimes(1)
 
         box.slots[15].rfid_percent = null
         await panel.openProfile(15)
         await panel.saveProfile()
-        expect(emitAndWait).toHaveBeenLastCalledWith('printer.box.api.profile', {
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.profile', {
             request: {
                 api_version: 1,
                 slot: 15,
@@ -215,8 +215,8 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('opens each newly loaded spool on the details page after dismissing a picker', async () => {
-        const { panel, box, emitAndWait } = fixture()
-        emitAndWait.mockResolvedValue({
+        const { panel, box, request } = fixture()
+        request.mockResolvedValue({
             ok: true,
             slot: 16,
             topology: 'connected-boxes',
@@ -228,7 +228,7 @@ describe('K2 CFS dashboard', () => {
             panel.profilePage = page
             panel.profile = null
             box.slots[15].rfid_percent = 0
-            emitAndWait.mockResolvedValue({
+            request.mockResolvedValue({
                 ok: true,
                 slot: 15,
                 topology: 'connected-boxes',
@@ -264,13 +264,13 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('clears the chosen spool when switching between CFS units', async () => {
-        const { panel, emitAndWait } = fixture()
+        const { panel, request } = fixture()
         panel.select(15)
         panel.selectUnit(2)
         expect(panel.visibleUnit?.slots).toEqual([4, 5, 6, 7])
         expect(panel.selectedIndex).toBeNull()
         await panel.submit('load')
-        expect(emitAndWait).not.toHaveBeenCalled()
+        expect(request).not.toHaveBeenCalled()
 
         panel.select(16)
         expect(panel.selectedIndex).toBe(16)
@@ -278,10 +278,10 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('uses the global physical index for the last slot on box four', async () => {
-        const { panel, emitAndWait } = fixture()
+        const { panel, request } = fixture()
         panel.select(15)
         await panel.submit('load')
-        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+        expect(request).toHaveBeenCalledWith('printer.box.api.submit', {
             request: {
                 api_version: 1,
                 request_id: 'test:1',
@@ -294,23 +294,23 @@ describe('K2 CFS dashboard', () => {
     })
 
     it('uses the external token to unload the external spool', async () => {
-        const { panel, box, emitAndWait } = fixture()
+        const { panel, box, request } = fixture()
         box.loaded_slot = 16
         panel.select(16)
         await panel.submit('unload')
-        expect(emitAndWait).toHaveBeenCalledWith('printer.box.api.submit', {
+        expect(request).toHaveBeenCalledWith('printer.box.api.submit', {
             request: expect.objectContaining({ operation: 'unload', slot: 'external' }),
         })
         panel.$destroy()
     })
 
     it('does not submit work using a selection made before the topology changed', async () => {
-        const { panel, api, emitAndWait } = fixture()
+        const { panel, api, request } = fixture()
         panel.select(15)
         expect(panel.selectedIndex).toBe(15)
         api.topology = 'reconnected'
         await panel.submit('load')
-        expect(emitAndWait).not.toHaveBeenCalled()
+        expect(request).not.toHaveBeenCalled()
         panel.$destroy()
     })
 })

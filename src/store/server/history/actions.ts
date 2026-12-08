@@ -1,114 +1,116 @@
 import Vue from 'vue'
 import { ActionTree } from 'vuex'
-import { ServerHistoryState, ServerHistoryStateJob } from '@/store/server/history/types'
+import { ServerHistoryState } from '@/store/server/history/types'
 import { RootState } from '@/store/types'
+import { isJsonRpcError } from '@/types/moonraker'
+import type { HistoryChangedNotification } from '@/types/moonraker/HistoryRPC'
+import {
+    addNotes,
+    fetchJobPages,
+    fetchNotes,
+    INIT_MAX_JOBS,
+    logDebug,
+    logError,
+    NOTES_NAMESPACE,
+} from '@/store/server/history/helpers'
+
+type HistoryChange =
+    | { mutation: 'setJob'; payload: HistoryChangedNotification['job'] }
+    | { mutation: 'removeJobs'; payload: string[] }
+    | { mutation: 'setJobNote'; payload: { job_id: string; note: string } }
+
+// A fetch takes a paged snapshot. Replay changes that arrive while its RPCs are in flight.
+const activeHistoryFetches = new WeakMap<ServerHistoryState, Set<HistoryChange[]>>()
+
+function recordHistoryChange(state: ServerHistoryState, change: HistoryChange): void {
+    for (const changes of activeHistoryFetches.get(state) ?? []) changes.push(change)
+}
 
 export const actions: ActionTree<ServerHistoryState, RootState> = {
-    reset({ commit }) {
+    reset({ state, commit }): void {
+        activeHistoryFetches.delete(state)
         commit('reset')
     },
 
-    init() {
-        Vue.$socket.emit(
-            'server.history.list',
-            { start: 0, limit: 50, max: 100 },
-            { action: 'server/history/getHistory' }
-        )
-        Vue.$socket.emit('server.history.totals', {}, { action: 'server/history/getTotals' })
-    },
+    async init({ dispatch }): Promise<void> {
+        logDebug('init')
 
-    getTotals({ commit }, payload) {
-        commit('setTotals', payload.job_totals)
+        try {
+            await Promise.all([dispatch('fetchJobs', INIT_MAX_JOBS), dispatch('fetchTotals')])
+        } catch (error) {
+            // connection loss, timeouts etc. are handled by server/init
+            if (!isJsonRpcError(error)) throw error
 
-        const auxiliary_totals = payload.auxiliary_totals ?? []
-        if (auxiliary_totals.length) {
-            commit('setAuxiliaryTotals', auxiliary_totals)
+            // Moonraker answered with an error: the component is optional, so report it instead of failing the init
+            logError('Failed to initialize history:', error)
+            await dispatch('server/addFailedInitComponent', 'history', { root: true })
         }
     },
 
-    async getHistory({ commit, dispatch, state }, payload) {
-        if ('requestParams' in payload && (payload.requestParams?.start ?? 0) === 0) commit('resetJobs')
+    /** Loads the jobs including their notes. Without max all jobs are loaded. */
+    async fetchJobs({ state, commit }, max: number | null = null): Promise<void> {
+        const active = activeHistoryFetches.get(state) ?? new Set<HistoryChange[]>()
+        const changes: HistoryChange[] = []
+        active.add(changes)
+        activeHistoryFetches.set(state, active)
 
-        payload.jobs?.forEach((job: ServerHistoryStateJob) => {
-            if (state.jobs.findIndex((stateJob) => stateJob.job_id === job.job_id) === -1) commit('addJob', job)
+        try {
+            const [{ jobs, allLoaded }, notes] = await Promise.all([fetchJobPages(max), fetchNotes()])
+            if (activeHistoryFetches.get(state) !== active) return
+
+            commit('setJobs', addNotes(jobs, notes))
+            for (const change of changes) commit(change.mutation, change.payload)
+            commit('setAllLoaded', allLoaded)
+        } finally {
+            active.delete(changes)
+            if (active.size === 0 && activeHistoryFetches.get(state) === active) activeHistoryFetches.delete(state)
+        }
+    },
+
+    async fetchTotals({ commit }): Promise<void> {
+        const response = await Vue.$socket.request('server.history.totals')
+
+        commit('setTotals', {
+            job_totals: response.job_totals,
+            auxiliary_totals: response.auxiliary_totals ?? [],
         })
-
-        const start = payload.requestParams?.start ?? 0
-        const limit = payload.requestParams?.limit ?? 50
-        const max = payload.requestParams?.max ?? null
-
-        if (limit > 0 && (max === null || max > start + limit) && payload.jobs?.length === limit) {
-            Vue.$socket.emit(
-                'server.history.list',
-                {
-                    start: start + limit,
-                    limit: limit,
-                    max: max,
-                },
-                { action: 'server/history/getHistory' }
-            )
-
-            // stop here until all pulls are done
-            return
-        }
-
-        if (payload.jobs?.length < limit) {
-            dispatch('socket/removeLoading', { name: 'historyLoadAll' }, { root: true })
-            commit('setAllLoaded')
-        }
-
-        dispatch('loadHistoryNotes')
     },
 
-    loadHistoryNotes({ dispatch, rootState }) {
-        if (rootState.server?.dbNamespaces.includes('history_notes'))
-            Vue.$socket.emit(
-                'server.database.get_item',
-                { namespace: 'history_notes' },
-                { action: 'server/history/initHistoryNotes' }
-            )
-        else dispatch('socket/removeInitModule', 'server/history/init', { root: true })
+    /** Loads all jobs, e.g. for the statistics */
+    async loadAllJobs({ dispatch }): Promise<void> {
+        await dispatch('fetchJobs')
     },
 
-    async initHistoryNotes({ commit, dispatch }, payload) {
-        const job_ids = Object.keys(payload.value)
+    async notifyHistoryChanged({ state, commit, dispatch }, payload: HistoryChangedNotification): Promise<void> {
+        commit('setJob', payload.job)
+        recordHistoryChange(state, { mutation: 'setJob', payload: payload.job })
 
-        for (const job_id of job_ids) {
-            const noteObject: { text: string } = payload.value[job_id]
-            await commit('setHistoryNotes', {
-                job_id,
-                text: noteObject.text,
-            })
-        }
+        // Moonraker only updates the totals when a job is finished
+        if (payload.action !== 'finished') return
 
-        await dispatch('socket/removeInitModule', 'server/history/init', { root: true })
-    },
-
-    getChanged({ commit }, payload) {
-        if (payload.action === 'added') commit('addJob', payload.job)
-        else if (payload.action === 'finished') commit('updateJob', payload.job)
-
-        Vue.$socket.emit('server.history.totals', {}, { action: 'server/history/getTotals' })
-    },
-
-    getDeletedJobs({ commit }, payload) {
-        if ('deleted_jobs' in payload && Array.isArray(payload.deleted_jobs)) {
-            payload.deleted_jobs.forEach((jobId: ServerHistoryStateJob) => {
-                commit('destroyJob', jobId)
-            })
+        try {
+            await dispatch('fetchTotals')
+        } catch (error) {
+            logError('Failed to update totals:', error)
         }
     },
 
-    saveHistoryNote({ commit }, payload: { job_id: string; note: string }) {
-        Vue.$socket.emit('server.database.post_item', {
-            namespace: 'history_notes',
+    /** Deletes a job. Moonraker does not send a notification for deleted jobs, so the state is updated here. */
+    async deleteJob({ state, commit }, uid: string): Promise<void> {
+        const response = await Vue.$socket.request('server.history.delete_job', { uid })
+
+        commit('removeJobs', response.deleted_jobs)
+        recordHistoryChange(state, { mutation: 'removeJobs', payload: response.deleted_jobs })
+    },
+
+    async saveNote({ state, commit }, payload: { job_id: string; note: string }): Promise<void> {
+        await Vue.$socket.request('server.database.post_item', {
+            namespace: NOTES_NAMESPACE,
             key: payload.job_id,
             value: { text: payload.note },
         })
 
-        commit('setHistoryNotes', {
-            job_id: payload.job_id,
-            text: payload.note,
-        })
+        commit('setJobNote', payload)
+        recordHistoryChange(state, { mutation: 'setJobNote', payload })
     },
 }

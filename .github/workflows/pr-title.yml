@@ -4,6 +4,9 @@ on:
   pull_request_target:
     types: [opened, reopened, edited]
 
+permissions:
+  pull-requests: read
+
 jobs:
   validate:
     name: Validate PR title
@@ -27,6 +30,3 @@ jobs:
             ci
             revert
           requireScope: false
-          ignoreLabels: |
-            bot
-            ignore-semantic-pull-request
