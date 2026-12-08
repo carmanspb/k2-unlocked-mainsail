@@ -4,6 +4,9 @@ inputs:
   version:
     description: Selected release tag
     required: true
+  package-version:
+    description: Numeric package version, separate from the exact release tag
+    default: ''
 runs:
   using: composite
   steps:
@@ -16,8 +19,9 @@ runs:
     - name: Build
       env:
         RELEASE_TAG: ${{ inputs.version }}
+        PACKAGE_VERSION: ${{ inputs.package-version }}
       run: |
-        npm version --no-git-tag-version --allow-same-version "${RELEASE_TAG#v}"
+        npm version --no-git-tag-version --allow-same-version "${PACKAGE_VERSION:-${RELEASE_TAG#v}}"
         npm run build
       shell: bash
     - name: Assemble component payload
