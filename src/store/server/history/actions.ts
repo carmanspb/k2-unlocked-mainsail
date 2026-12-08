@@ -14,8 +14,21 @@ import {
     NOTES_NAMESPACE,
 } from '@/store/server/history/helpers'
 
+type HistoryChange =
+    | { mutation: 'setJob'; payload: HistoryChangedNotification['job'] }
+    | { mutation: 'removeJobs'; payload: string[] }
+    | { mutation: 'setJobNote'; payload: { job_id: string; note: string } }
+
+// A fetch takes a paged snapshot. Replay changes that arrive while its RPCs are in flight.
+const activeHistoryFetches = new WeakMap<ServerHistoryState, Set<HistoryChange[]>>()
+
+function recordHistoryChange(state: ServerHistoryState, change: HistoryChange): void {
+    for (const changes of activeHistoryFetches.get(state) ?? []) changes.push(change)
+}
+
 export const actions: ActionTree<ServerHistoryState, RootState> = {
-    reset({ commit }): void {
+    reset({ state, commit }): void {
+        activeHistoryFetches.delete(state)
         commit('reset')
     },
 
@@ -35,11 +48,23 @@ export const actions: ActionTree<ServerHistoryState, RootState> = {
     },
 
     /** Loads the jobs including their notes. Without max all jobs are loaded. */
-    async fetchJobs({ commit }, max: number | null = null): Promise<void> {
-        const [{ jobs, allLoaded }, notes] = await Promise.all([fetchJobPages(max), fetchNotes()])
+    async fetchJobs({ state, commit }, max: number | null = null): Promise<void> {
+        const active = activeHistoryFetches.get(state) ?? new Set<HistoryChange[]>()
+        const changes: HistoryChange[] = []
+        active.add(changes)
+        activeHistoryFetches.set(state, active)
 
-        commit('setJobs', addNotes(jobs, notes))
-        commit('setAllLoaded', allLoaded)
+        try {
+            const [{ jobs, allLoaded }, notes] = await Promise.all([fetchJobPages(max), fetchNotes()])
+            if (activeHistoryFetches.get(state) !== active) return
+
+            commit('setJobs', addNotes(jobs, notes))
+            for (const change of changes) commit(change.mutation, change.payload)
+            commit('setAllLoaded', allLoaded)
+        } finally {
+            active.delete(changes)
+            if (active.size === 0 && activeHistoryFetches.get(state) === active) activeHistoryFetches.delete(state)
+        }
     },
 
     async fetchTotals({ commit }): Promise<void> {
@@ -56,8 +81,9 @@ export const actions: ActionTree<ServerHistoryState, RootState> = {
         await dispatch('fetchJobs')
     },
 
-    async notifyHistoryChanged({ commit, dispatch }, payload: HistoryChangedNotification): Promise<void> {
+    async notifyHistoryChanged({ state, commit, dispatch }, payload: HistoryChangedNotification): Promise<void> {
         commit('setJob', payload.job)
+        recordHistoryChange(state, { mutation: 'setJob', payload: payload.job })
 
         // Moonraker only updates the totals when a job is finished
         if (payload.action !== 'finished') return
@@ -70,13 +96,14 @@ export const actions: ActionTree<ServerHistoryState, RootState> = {
     },
 
     /** Deletes a job. Moonraker does not send a notification for deleted jobs, so the state is updated here. */
-    async deleteJob({ commit }, uid: string): Promise<void> {
+    async deleteJob({ state, commit }, uid: string): Promise<void> {
         const response = await Vue.$socket.request('server.history.delete_job', { uid })
 
         commit('removeJobs', response.deleted_jobs)
+        recordHistoryChange(state, { mutation: 'removeJobs', payload: response.deleted_jobs })
     },
 
-    async saveNote({ commit }, payload: { job_id: string; note: string }): Promise<void> {
+    async saveNote({ state, commit }, payload: { job_id: string; note: string }): Promise<void> {
         await Vue.$socket.request('server.database.post_item', {
             namespace: NOTES_NAMESPACE,
             key: payload.job_id,
@@ -84,5 +111,6 @@ export const actions: ActionTree<ServerHistoryState, RootState> = {
         })
 
         commit('setJobNote', payload)
+        recordHistoryChange(state, { mutation: 'setJobNote', payload })
     },
 }

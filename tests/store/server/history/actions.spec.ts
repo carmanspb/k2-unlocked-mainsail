@@ -172,6 +172,46 @@ describe('server/history/actions', () => {
         expect(new Set(ids).size).toBe(60)
     })
 
+    it('preserves live history changes that arrive while later pages are loading', async () => {
+        const jobs = createJobs(60)
+        jobs[0] = rawJob('00003C', { status: 'in_progress', end_time: null })
+        let pageStarted!: () => void
+        let releasePage!: () => void
+        const started = new Promise<void>((resolve) => (pageStarted = resolve))
+        const gate = new Promise<void>((resolve) => (releasePage = resolve))
+        responders['server.history.list'] = async (params) => {
+            if (params.start === 50) {
+                pageStarted()
+                await gate
+            }
+            return listResponder(jobs)(params)
+        }
+        const store = createStore()
+        const loading = store.dispatch('history/loadAllJobs')
+        await started
+
+        await store.dispatch('history/notifyHistoryChanged', {
+            action: 'finished',
+            job: rawJob('00003C', { status: 'completed' }),
+        })
+        await store.dispatch('history/notifyHistoryChanged', {
+            action: 'added',
+            job: rawJob('00003D', { status: 'in_progress', end_time: null }),
+        })
+        await store.dispatch('history/deleteJob', '000001')
+        await store.dispatch('history/saveNote', { job_id: '000002', note: 'edited during load' })
+
+        releasePage()
+        await loading
+
+        const state = historyState(store)
+        expect(state.jobs.slice(0, 2).map((job) => job.job_id)).toEqual(['00003D', '00003C'])
+        expect(state.jobs[1].status).toBe('completed')
+        expect(state.jobs.find((job) => job.job_id === '000001')).toBeUndefined()
+        expect(state.jobs.find((job) => job.job_id === '000002')?.note).toBe('edited during load')
+        expect(state.all_loaded).toBe(true)
+    })
+
     it('prepends a new job on notify_history_changed without reloading the totals', async () => {
         const store = createStore()
         await store.dispatch('history/init')
