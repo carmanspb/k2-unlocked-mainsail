@@ -313,6 +313,12 @@ export interface UpdateManagerUndetectedStatus {
     configured_type?: undefined
 }
 
+/** Older Moonraker versions report beta web updaters as a separate configured type. */
+export interface UpdateManagerLegacyWebStatus extends Omit<UpdateManagerNetStatus, 'configured_type' | 'channel'> {
+    configured_type: 'web_beta'
+    channel?: UpdateManagerNetStatus['channel']
+}
+
 /** Update status of all registered software */
 export interface UpdateManagerStatus {
     /** True if an update is in progress */
@@ -326,7 +332,10 @@ export interface UpdateManagerStatus {
     /** The status of each updater, the keys match the updater names */
     version_info: Record<
         string,
-        UpdateManagerSoftwareStatus | UpdateManagerSystemStatus | UpdateManagerUndetectedStatus
+        | UpdateManagerSoftwareStatus
+        | UpdateManagerLegacyWebStatus
+        | UpdateManagerSystemStatus
+        | UpdateManagerUndetectedStatus
     >
 }
 

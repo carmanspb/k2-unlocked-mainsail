@@ -68,6 +68,13 @@ export const convertVersionInfo = (
             continue
         }
 
+        if (status.configured_type === 'web_beta') {
+            software.push(
+                convertSoftware({ ...status, name, configured_type: 'web', channel: status.channel ?? 'beta' })
+            )
+            continue
+        }
+
         if (!isSoftwareStatus(status)) continue
 
         software.push(convertSoftware({ ...status, name }))

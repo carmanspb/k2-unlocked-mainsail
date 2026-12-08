@@ -86,6 +86,20 @@ describe('server/updateManager/helpers', () => {
         expect(convertVersionInfo(versionInfo).software).toEqual([])
     })
 
+    it('normalizes legacy web beta updaters and retains update availability', () => {
+        const legacy = {
+            ...netStatus('old-name', { remote_version: 'v1.1.0' }),
+            configured_type: 'web_beta' as const,
+            channel: undefined,
+        }
+        const { software } = convertVersionInfo({ client: legacy })
+
+        expect(software).toHaveLength(1)
+        expect(software[0]).toMatchObject({ name: 'client', configured_type: 'web', channel: 'beta' })
+        expect(hasUpdate(software[0])).toBe(true)
+        expect(legacy.configured_type).toBe('web_beta')
+    })
+
     it('uses the version info key as name', () => {
         const { software } = convertVersionInfo({ client: netStatus('other') })
 
