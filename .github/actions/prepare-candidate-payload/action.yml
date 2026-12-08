@@ -30,8 +30,6 @@ runs:
         rm dist/mainsail.zip
         cp packaging/config.json dist/config.json
         : "${SOURCE_DATE_EPOCH:?Expected the selected source timestamp}"
-        find dist -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-        (cd dist && find . -type f -print | LC_ALL=C sort | zip -X -q ../release-assets/mainsail.zip -@)
         mv dist/config.json payload/config.json
         mv dist payload/
         cp LICENSE payload/
