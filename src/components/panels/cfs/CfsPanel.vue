@@ -387,11 +387,11 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     error = ''
 
     get api(): CfsApiStatus {
-        return this.$store.state.printer.box_api
+        return this.$store.state.printer.box_api!
     }
 
     get box(): CfsPrinterStatus {
-        return this.$store.state.printer.box
+        return this.$store.state.printer.box!
     }
 
     get slotByIndex(): Record<number, CfsSlot> {
@@ -595,7 +595,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         this.pending = true
         this.error = ''
         try {
-            const response = await this.$socket.emitAndWait('printer.box.api.profile', {
+            const response = await this.$socket.request('printer.box.api.profile', {
                 request: { api_version: 1, slot },
             })
             if (!response.ok) {
@@ -633,7 +633,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         this.pending = true
         this.error = ''
         try {
-            const response = await this.$socket.emitAndWait('printer.box.api.profile', {
+            const response = await this.$socket.request('printer.box.api.profile', {
                 request: {
                     api_version: 1,
                     slot: profile.slot,
@@ -668,7 +668,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         this.pending = true
         this.error = ''
         try {
-            const response = await this.$socket.emitAndWait('printer.box.api.submit', { request })
+            const response = await this.$socket.request('printer.box.api.submit', { request })
             if (response.ok) this.lastOperation = response.operation
             else this.error = response.error.message
         } catch {
@@ -684,7 +684,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         this.pending = true
         this.error = ''
         try {
-            const response = await this.$socket.emitAndWait('printer.box.api.cancel', {
+            const response = await this.$socket.request('printer.box.api.cancel', {
                 request: { api_version: 1, request_id: requestId },
             })
             if (!response.ok) this.error = response.error.message
