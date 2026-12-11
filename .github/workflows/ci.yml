@@ -89,7 +89,7 @@ jobs:
         run: npm ci
 
       - name: Download the verified application build
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: mainsail-latest.zip
           path: dist
@@ -258,7 +258,7 @@ jobs:
 
       - name: Download the verified PR application
         if: steps.changed-files.outputs.any_changed == 'true'
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: mainsail-latest.zip
           path: pr/dist
