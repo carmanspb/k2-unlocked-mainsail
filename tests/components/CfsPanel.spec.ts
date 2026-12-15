@@ -255,10 +255,10 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
-    it('prioritizes the external spool even when a CFS is feeding', () => {
+    it('starts without a selected spool even when a CFS is feeding', () => {
         const { panel, box } = fixture()
         box.loaded_slot = 15
-        expect(panel.selectedIndex).toBe(16)
+        expect(panel.selectedIndex).toBeNull()
         expect(panel.visibleUnit?.address).toBe(4)
         panel.$destroy()
     })

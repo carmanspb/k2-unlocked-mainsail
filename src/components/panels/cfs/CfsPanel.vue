@@ -412,7 +412,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     }
 
     get selectedIndex() {
-        if (!this.selection) return this.externalSlot?.index ?? null
+        if (!this.selection) return null
         if (this.selection.topology !== this.api.topology) return null
 
         const index = this.selection.index
