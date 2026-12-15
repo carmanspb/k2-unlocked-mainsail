@@ -34,7 +34,7 @@
                             </div>
                         </div>
                     </div>
-                    <v-icon class="cfs-print-dialog__arrow">$right</v-icon>
+                    <span class="cfs-print-dialog__arrow" aria-hidden="true">→</span>
                     <v-select
                         class="cfs-print-dialog__target"
                         :value="mapping[filament.tool]"
@@ -208,7 +208,13 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
 }
 
 .cfs-print-dialog__arrow {
-    justify-self: center;
+    display: flex;
+    width: 24px;
+    height: 40px;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    line-height: 1;
 }
 
 .cfs-print-dialog__target {
