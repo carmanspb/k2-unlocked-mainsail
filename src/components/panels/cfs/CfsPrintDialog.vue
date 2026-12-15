@@ -1,0 +1,184 @@
+<template>
+    <v-dialog :value="open" max-width="680" persistent @keydown.esc="close">
+        <v-card>
+            <v-card-title>{{ $t('Panels.CfsPanel.PrintMapping') }}</v-card-title>
+            <v-card-subtitle class="text-truncate">{{ filename }}</v-card-subtitle>
+            <v-card-text>
+                <v-alert v-if="error" dense text type="error">
+                    {{ error }}
+                    <v-btn v-if="!filaments.length" small text @click="onFilenameChange(filename)">
+                        {{ $t('Panels.CfsPanel.RetryMetadata') }}
+                    </v-btn>
+                </v-alert>
+                <v-alert v-if="box?.print_mapping_version !== 1" dense text type="warning">
+                    {{ $t('Panels.CfsPanel.PrintMappingUnavailable') }}
+                </v-alert>
+                <v-progress-linear v-if="loading" indeterminate color="primary" />
+                <v-alert v-if="!loading && filaments.length && !hasChoices" dense text type="warning">
+                    {{ $t('Panels.CfsPanel.NoEligibleSlots') }}
+                </v-alert>
+                <v-alert
+                    v-if="hasChoices && filaments.some((filament) => !choicesFor(filament).length)"
+                    dense
+                    text
+                    type="warning">
+                    {{ $t('Panels.CfsPanel.NoMatchingMaterial') }}
+                </v-alert>
+                <div v-for="filament in filaments" :key="filament.tool" class="d-flex align-center mb-3">
+                    <span
+                        class="cfs-print-dialog__swatch mr-2"
+                        :style="{ backgroundColor: colorFor(filament.color) }" />
+                    <div class="mr-3" style="min-width: 130px">
+                        {{ $t('Panels.CfsPanel.FileFilament', { tool: filament.tool + 1 }) }}
+                        <div class="text--secondary text-caption">
+                            {{ filament.material || $t('Panels.CfsPanel.UnknownMaterial') }}
+                        </div>
+                    </div>
+                    <v-select
+                        :value="mapping[filament.tool]"
+                        :items="choicesFor(filament)"
+                        :label="$t('Panels.CfsPanel.PrinterFilament')"
+                        dense
+                        outlined
+                        hide-details
+                        @change="setMapping(filament.tool, $event)" />
+                </div>
+            </v-card-text>
+            <v-card-actions>
+                <v-spacer />
+                <v-btn text :disabled="loading" @click="close">{{ $t('Buttons.Cancel') }}</v-btn>
+                <v-btn color="primary" :loading="loading" :disabled="!canStart" @click="startPrint">
+                    {{ $t('Panels.CfsPanel.StartPrint') }}
+                </v-btn>
+            </v-card-actions>
+        </v-card>
+    </v-dialog>
+</template>
+
+<script lang="ts">
+import { Component, Mixins, Watch } from 'vue-property-decorator'
+import BaseMixin from '@/components/mixins/base'
+import { cfsPrintDialog } from './print-dialog-state'
+import {
+    cfsPrintCommand,
+    eligibleSlots,
+    fileFilaments,
+    materialMatches,
+    suggestPrintMap,
+    validPrintMap,
+    type PrintFilament,
+} from './print-map'
+import type { CfsPrinterStatus } from './protocol'
+
+@Component
+export default class CfsPrintDialog extends Mixins(BaseMixin) {
+    filaments: PrintFilament[] = []
+    mapping: Record<number, number> = {}
+    loading = false
+    loadRequest = 0
+    error = ''
+
+    get filename() {
+        return cfsPrintDialog.filename
+    }
+
+    get open() {
+        return !!this.filename
+    }
+
+    get box(): CfsPrinterStatus | undefined {
+        return this.$store.state.printer.box
+    }
+
+    get canStart() {
+        const box = this.box
+        return (
+            !this.loading &&
+            !!box &&
+            box.print_mapping_version === 1 &&
+            box.operation?.state !== 'running' &&
+            this.$store.state.printer.box_api?.backend_ready === true &&
+            !this.$store.state.printer.box_api?.active_request_id &&
+            validPrintMap(this.filaments, box, this.mapping)
+        )
+    }
+
+    choicesFor(filament: PrintFilament) {
+        if (!this.box) return []
+        return eligibleSlots(this.box, this.filaments.length)
+            .filter((slot) => materialMatches(filament.material, slot.material))
+            .map((slot) => {
+                const unit = this.box?.boxes.find((box) => box.slots.includes(slot.index))
+                const position = unit?.slots.indexOf(slot.index) ?? -1
+                const name = slot.external
+                    ? String(this.$t('Panels.CfsPanel.ExternalSpool'))
+                    : `CFS ${unit?.address} · ${'ABCD'[position]}`
+                return {
+                    text: `${name} · ${slot.material || this.$t('Panels.CfsPanel.UnknownMaterial')} · ${slot.color}`,
+                    value: slot.index,
+                }
+            })
+    }
+
+    colorFor(color: string) {
+        return /^#?[0-9a-f]{6}$/i.test(color) ? `#${color.replace('#', '')}` : '#8d9299'
+    }
+
+    setMapping(tool: number, slot: number) {
+        this.$set(this.mapping, tool, slot)
+    }
+
+    @Watch('filename', { immediate: true })
+    async onFilenameChange(filename: string) {
+        const request = ++this.loadRequest
+        this.filaments = []
+        this.mapping = {}
+        this.error = ''
+        this.loading = false
+        if (!filename) return
+        this.loading = true
+        try {
+            const metadata = await this.$socket.request('server.files.metadata', { filename })
+            if (request !== this.loadRequest || this.filename !== filename || !this.box) return
+            this.filaments = fileFilaments(metadata)
+            this.mapping = suggestPrintMap(this.filaments, this.box)
+        } catch (error) {
+            if (request === this.loadRequest && this.filename === filename)
+                this.error = error instanceof Error ? error.message : String(error)
+        } finally {
+            if (request === this.loadRequest && this.filename === filename) this.loading = false
+        }
+    }
+
+    close() {
+        if (!this.loading) cfsPrintDialog.filename = ''
+    }
+
+    async startPrint() {
+        if (!this.canStart) return
+        this.loading = true
+        this.error = ''
+        try {
+            await this.$socket.request('printer.gcode.script', {
+                script: cfsPrintCommand(this.filename, this.filaments, this.mapping),
+            })
+            cfsPrintDialog.filename = ''
+            await this.$store.dispatch('switchToDashboard')
+        } catch (error) {
+            this.error = error instanceof Error ? error.message : String(error)
+        } finally {
+            this.loading = false
+        }
+    }
+}
+</script>
+
+<style scoped>
+.cfs-print-dialog__swatch {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    border: 1px solid #808080;
+    border-radius: 50%;
+}
+</style>

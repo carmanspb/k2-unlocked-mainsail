@@ -19,6 +19,7 @@
             <the-bed-screws-dialog />
             <the-screws-tilt-adjust-dialog />
             <the-macro-prompt />
+            <cfs-print-dialog />
         </template>
         <the-select-printer-dialog v-else-if="instancesDB !== 'moonraker'" />
         <the-connecting-dialog v-else />
@@ -28,6 +29,7 @@
 <script lang="ts">
 import Component from 'vue-class-component'
 import TheSidebar from '@/components/TheSidebar.vue'
+import CfsPrintDialog from '@/components/panels/cfs/CfsPrintDialog.vue'
 import BaseMixin from '@/components/mixins/base'
 import ThemeMixin from './components/mixins/theme'
 import TheTopbar from '@/components/TheTopbar.vue'
@@ -64,6 +66,7 @@ import { AppRoute } from '@/routes'
         TheManualProbeDialog,
         TheBedScrewsDialog,
         TheScrewsTiltAdjustDialog,
+        CfsPrintDialog,
     },
 })
 export default class App extends Mixins(BaseMixin, ThemeMixin) {

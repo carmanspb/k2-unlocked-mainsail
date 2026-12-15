@@ -41,6 +41,7 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { mdiPrinter3d } from '@mdi/js'
 import { SpoolmanSpool } from '@/types/spoolman'
 import AfcMixin from '@/components/mixins/afc'
+import { openCfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
 
 @Component({
     components: { SettingsRow },
@@ -91,6 +92,10 @@ export default class StartPrintDialog extends Mixins(BaseMixin, AfcMixin) {
         }
 
         this.closeDialog()
+        if (this.$store.state.printer.box?.boxes.length) {
+            openCfsPrintDialog(filename)
+            return
+        }
 
         try {
             await this.$socket.request('printer.print.start', { filename })
@@ -106,9 +111,13 @@ export default class StartPrintDialog extends Mixins(BaseMixin, AfcMixin) {
 
     @Watch('showDialog')
     onShowDialogChanged(newVal: boolean) {
-        if (!newVal || !this.file || this.file.hasMetadata) return
-
-        this.$store.dispatch('files/fetchMetadata', this.file.full_filename)
+        if (!newVal || !this.file) return
+        if (this.$store.state.printer.box?.boxes.length) {
+            this.closeDialog()
+            openCfsPrintDialog(this.file.full_filename)
+            return
+        }
+        if (!this.file.hasMetadata) this.$store.dispatch('files/fetchMetadata', this.file.full_filename)
     }
 }
 </script>

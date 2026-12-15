@@ -135,6 +135,7 @@
 import Component from 'vue-class-component'
 import { Mixins, Watch } from 'vue-property-decorator'
 import BaseMixin from '@/components/mixins/base'
+import { openCfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
 import MinSettingsPanel from '@/components/panels/MinSettingsPanel.vue'
 import KlippyStatePanel from '@/components/panels/KlippyStatePanel.vue'
 import StatusPanelPrintstatus from '@/components/panels/Status/Printstatus.vue'
@@ -471,6 +472,10 @@ export default class StatusPanel extends Mixins(BaseMixin) {
     }
 
     async btnReprintJob() {
+        if (this.$store.state.printer.box?.boxes.length) {
+            openCfsPrintDialog(this.current_filename)
+            return
+        }
         try {
             await this.$socket.request(
                 'printer.print.start',
