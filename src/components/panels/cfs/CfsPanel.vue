@@ -10,8 +10,14 @@
             <v-alert v-if="box.recovery.blocked" dense text type="warning">
                 {{ box.recovery.reason || $t('Panels.CfsPanel.Recovery') }}
             </v-alert>
-            <v-alert v-if="error" dense text type="error">{{ error }}</v-alert>
-            <v-alert v-if="operation" dense text :type="operation.error || operation.uncertain ? 'warning' : 'info'">
+            <v-alert v-if="error" dense text dismissible type="error" @input="error = ''">{{ error }}</v-alert>
+            <v-alert
+                v-if="operation"
+                dense
+                text
+                :dismissible="operation.terminal"
+                :type="operation.error || operation.uncertain ? 'warning' : 'info'"
+                @input="dismissOperation">
                 {{ $t('Panels.CfsPanel.Actions.' + operation.request.operation) }} ·
                 {{ $t('Panels.CfsPanel.States.' + operation.state) }}
                 <div v-if="operation.error || operation.progress?.message">
@@ -200,7 +206,9 @@
                         {{ profileTitle }}
                     </v-card-title>
                     <v-card-text>
-                        <v-alert v-if="error" dense text type="error">{{ error }}</v-alert>
+                        <v-alert v-if="error" dense text dismissible type="error" @input="error = ''">
+                            {{ error }}
+                        </v-alert>
                         <div v-if="profilePage === 'details'">
                             <v-list dense class="cfs-profile-list pa-0">
                                 <v-list-item
@@ -334,7 +342,7 @@ import {
     mdiThermometer,
     mdiWaterPercent,
 } from '@mdi/js'
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import BaseMixin from '@/components/mixins/base'
 import { spoolColor } from './protocol'
 import type {
@@ -385,6 +393,10 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     pending = false
     lastOperation: CfsOperation | null = null
     error = ''
+    dismissedOperationId: string | null = null
+    operationTimer: number | null = null
+    errorTimer: number | null = null
+    scheduledOperation = ''
 
     get api(): CfsApiStatus {
         return this.$store.state.printer.box_api!
@@ -425,11 +437,50 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         return this.selectedIndex === null ? undefined : this.slotByIndex[this.selectedIndex]
     }
 
-    get operation() {
+    get latestOperation() {
         const id = this.api.active_request_id ?? this.api.results[this.api.results.length - 1]?.request_id
         if (this.lastOperation && this.lastOperation.request_id === this.api.next_request_id) return this.lastOperation
 
         return this.api.results.find((operation) => operation.request_id === id) ?? null
+    }
+
+    get operation() {
+        const operation = this.latestOperation
+        return operation?.request_id === this.dismissedOperationId ? null : operation
+    }
+
+    @Watch('latestOperation', { immediate: true })
+    onOperationChange(operation: CfsOperation | null) {
+        const key = operation
+            ? `${operation.request_id}:${operation.state}:${operation.terminal}:${operation.uncertain}:${operation.error?.code ?? ''}`
+            : ''
+        if (key === this.scheduledOperation) return
+        this.clearOperationTimer()
+        this.scheduledOperation = key
+        if (!operation?.terminal || operation.request_id === this.dismissedOperationId) return
+        const delay = operation.error || operation.uncertain ? 30_000 : 5_000
+        this.operationTimer = window.setTimeout(() => this.dismissOperation(), delay)
+    }
+
+    @Watch('error')
+    onErrorChange(error: string) {
+        if (this.errorTimer !== null) window.clearTimeout(this.errorTimer)
+        this.errorTimer = error ? window.setTimeout(() => (this.error = ''), 30_000) : null
+    }
+
+    dismissOperation() {
+        if (this.latestOperation) this.dismissedOperationId = this.latestOperation.request_id
+        this.clearOperationTimer()
+    }
+
+    clearOperationTimer() {
+        if (this.operationTimer !== null) window.clearTimeout(this.operationTimer)
+        this.operationTimer = null
+    }
+
+    beforeDestroy() {
+        this.clearOperationTimer()
+        if (this.errorTimer !== null) window.clearTimeout(this.errorTimer)
     }
 
     isFeeding(unit: CfsBox) {

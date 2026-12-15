@@ -7,6 +7,7 @@ import type {
     CfsApiStatus,
     CfsBox,
     CfsMaterialPreset,
+    CfsOperation,
     CfsPrinterStatus,
 } from '@/components/panels/cfs/protocol'
 
@@ -19,6 +20,8 @@ interface CfsPanelInstance extends Vue {
     profilePage: 'details' | 'material' | 'color'
     profile: { readOnly: boolean } | null
     selectedIndex: number | null
+    operation: CfsOperation | null
+    error: string
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
     selectUnit(address: number): void
@@ -160,6 +163,51 @@ describe('K2 CFS dashboard', () => {
         socket.isConnected = true
         expect(render().isComment).toBe(false)
         panel.$destroy()
+    })
+
+    it('expires completed notices after five seconds and errors after thirty', async () => {
+        vi.useFakeTimers()
+        const { panel, api } = fixture()
+        try {
+            const operation: CfsOperation = {
+                request_id: 'test:1',
+                request: { operation: 'unload' },
+                state: 'succeeded',
+                terminal: true,
+                cancel_requested: false,
+                uncertain: false,
+                progress: null,
+                error: null,
+            }
+            api.results.push(operation)
+            await Vue.nextTick()
+            expect(panel.operation?.state).toBe('succeeded')
+            vi.advanceTimersByTime(4_999)
+            expect(panel.operation).not.toBeNull()
+            vi.advanceTimersByTime(1)
+            expect(panel.operation).toBeNull()
+
+            api.results.push({
+                ...operation,
+                request_id: 'test:2',
+                state: 'failed',
+                error: { code: 'test', message: 'Failed' },
+            })
+            await Vue.nextTick()
+            expect(panel.operation?.state).toBe('failed')
+            vi.advanceTimersByTime(29_999)
+            expect(panel.operation).not.toBeNull()
+            vi.advanceTimersByTime(1)
+            expect(panel.operation).toBeNull()
+
+            panel.error = 'Local error'
+            await Vue.nextTick()
+            vi.advanceTimersByTime(30_000)
+            expect(panel.error).toBe('')
+        } finally {
+            panel.$destroy()
+            vi.useRealTimers()
+        }
     })
 
     it('refreshes the chosen slot without changing the selected spool', async () => {
