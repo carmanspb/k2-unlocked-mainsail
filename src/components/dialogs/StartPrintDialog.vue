@@ -42,6 +42,7 @@ import { mdiPrinter3d } from '@mdi/js'
 import { SpoolmanSpool } from '@/types/spoolman'
 import AfcMixin from '@/components/mixins/afc'
 import { openCfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
+import { hasCfsPrintSources } from '@/components/panels/cfs/print-map'
 
 @Component({
     components: { SettingsRow },
@@ -92,7 +93,7 @@ export default class StartPrintDialog extends Mixins(BaseMixin, AfcMixin) {
         }
 
         this.closeDialog()
-        if (this.$store.state.printer.box?.boxes.length) {
+        if (hasCfsPrintSources(this.$store.state.printer.box)) {
             openCfsPrintDialog(filename)
             return
         }
@@ -112,7 +113,7 @@ export default class StartPrintDialog extends Mixins(BaseMixin, AfcMixin) {
     @Watch('showDialog')
     onShowDialogChanged(newVal: boolean) {
         if (!newVal || !this.file) return
-        if (this.$store.state.printer.box?.boxes.length) {
+        if (hasCfsPrintSources(this.$store.state.printer.box)) {
             this.closeDialog()
             openCfsPrintDialog(this.file.full_filename)
             return

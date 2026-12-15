@@ -63,10 +63,15 @@ describe('CFS print dialog', () => {
             await Promise.resolve()
             await Vue.nextTick()
             expect(dialog.mapping).toEqual({ 0: 1, 1: 14 })
+            expect(dialog.hasChoices).toBe(true)
             expect(dialog.canStart).toBe(true)
             box.boxes[1].online = false
             await Vue.nextTick()
             expect(dialog.canStart).toBe(false)
+            box.boxes[0].online = false
+            await Vue.nextTick()
+            expect(dialog.hasChoices).toBe(false)
+            box.boxes[0].online = true
             box.boxes[1].online = true
             await Vue.nextTick()
             const startPrint: unknown = Reflect.get(dialog, 'startPrint')

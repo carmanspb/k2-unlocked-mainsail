@@ -3,6 +3,7 @@ import {
     cfsPrintCommand,
     eligibleSlots,
     fileFilaments,
+    hasCfsPrintSources,
     suggestPrintMap,
     validPrintMap,
     type PrintStatus,
@@ -27,6 +28,11 @@ const status: PrintStatus = {
 }
 
 describe('CFS print mapping', () => {
+    it('recognizes configured CFS slots while unit records are temporarily absent', () => {
+        expect(hasCfsPrintSources({ boxes: [], slots: status.slots })).toBe(true)
+        expect(hasCfsPrintSources({ boxes: [], slots: status.slots.filter((slot) => slot.external) })).toBe(false)
+    })
+
     it('uses only filaments with weight and maps across online units by material and color', () => {
         const filaments = fileFilaments({
             filament_colors: ['#FF0000', '#00FF00', '#0000FF'],

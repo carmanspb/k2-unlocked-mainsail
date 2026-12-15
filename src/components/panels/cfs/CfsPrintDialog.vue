@@ -24,24 +24,39 @@
                     type="warning">
                     {{ $t('Panels.CfsPanel.NoMatchingMaterial') }}
                 </v-alert>
-                <div v-for="filament in filaments" :key="filament.tool" class="d-flex align-center mb-3">
-                    <span
-                        class="cfs-print-dialog__swatch mr-2"
-                        :style="{ backgroundColor: colorFor(filament.color) }" />
-                    <div class="mr-3" style="min-width: 130px">
-                        {{ $t('Panels.CfsPanel.FileFilament', { tool: filament.tool + 1 }) }}
-                        <div class="text--secondary text-caption">
-                            {{ filament.material || $t('Panels.CfsPanel.UnknownMaterial') }}
+                <div v-for="filament in filaments" :key="filament.tool" class="cfs-print-dialog__row mb-3">
+                    <div class="cfs-print-dialog__source">
+                        <span class="cfs-print-dialog__swatch" :style="{ backgroundColor: colorFor(filament.color) }" />
+                        <div>
+                            {{ $t('Panels.CfsPanel.FileFilament', { tool: filament.tool + 1 }) }}
+                            <div class="text--secondary text-caption">
+                                {{ filament.material || $t('Panels.CfsPanel.UnknownMaterial') }}
+                            </div>
                         </div>
                     </div>
+                    <v-icon class="cfs-print-dialog__arrow">$right</v-icon>
                     <v-select
+                        class="cfs-print-dialog__target"
                         :value="mapping[filament.tool]"
                         :items="choicesFor(filament)"
                         :label="$t('Panels.CfsPanel.PrinterFilament')"
                         dense
                         outlined
                         hide-details
-                        @change="setMapping(filament.tool, $event)" />
+                        @change="setMapping(filament.tool, $event)">
+                        <template #selection="{ item }">
+                            <span
+                                class="cfs-print-dialog__swatch mr-2"
+                                :style="{ backgroundColor: colorFor(item.color) }" />
+                            <span>{{ item.text }}</span>
+                        </template>
+                        <template #item="{ item }">
+                            <span
+                                class="cfs-print-dialog__swatch mr-2"
+                                :style="{ backgroundColor: colorFor(item.color) }" />
+                            <span>{{ item.text }}</span>
+                        </template>
+                    </v-select>
                 </div>
             </v-card-text>
             <v-card-actions>
@@ -103,6 +118,10 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
         )
     }
 
+    get hasChoices() {
+        return !!this.box && eligibleSlots(this.box, this.filaments.length).length > 0
+    }
+
     choicesFor(filament: PrintFilament) {
         if (!this.box) return []
         return eligibleSlots(this.box, this.filaments.length)
@@ -114,7 +133,8 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
                     ? String(this.$t('Panels.CfsPanel.ExternalSpool'))
                     : `CFS ${unit?.address} · ${'ABCD'[position]}`
                 return {
-                    text: `${name} · ${slot.material || this.$t('Panels.CfsPanel.UnknownMaterial')} · ${slot.color}`,
+                    text: `${name} · ${slot.material || this.$t('Panels.CfsPanel.UnknownMaterial')}`,
+                    color: slot.color,
                     value: slot.index,
                 }
             })
@@ -174,6 +194,27 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
 </script>
 
 <style scoped>
+.cfs-print-dialog__row {
+    display: grid;
+    grid-template-columns: minmax(145px, 1fr) 24px minmax(0, 2fr);
+    align-items: center;
+    column-gap: 12px;
+}
+
+.cfs-print-dialog__source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cfs-print-dialog__arrow {
+    justify-self: center;
+}
+
+.cfs-print-dialog__target {
+    min-width: 0;
+}
+
 .cfs-print-dialog__swatch {
     width: 24px;
     height: 24px;

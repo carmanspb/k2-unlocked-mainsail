@@ -68,6 +68,10 @@ export function fileFilaments(metadata: PrintMetadata): PrintFilament[] {
         .map((tool) => ({ tool, color: colors[tool] ?? '', material: materials[tool] ?? '' }))
 }
 
+export function hasCfsPrintSources(status: Pick<PrintStatus, 'boxes' | 'slots'> | undefined): boolean {
+    return !!status && (status.boxes.length > 0 || status.slots.some((slot) => !slot.external))
+}
+
 export function eligibleSlots(status: PrintStatus, filamentCount: number): PrintSlot[] {
     if (!status.data_ready) return []
     const online = new Set(status.boxes.filter((box) => box.online).flatMap((box) => box.slots))
