@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import Vue from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import CfsPrintDialog from '@/components/panels/cfs/CfsPrintDialog.vue'
+import { cfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
+
+function fixture() {
+    const box = Vue.observable({
+        print_mapping_version: 1,
+        data_ready: true,
+        loaded_slot: null,
+        filament_detected: false,
+        operation: null,
+        boxes: [
+            { address: 1, online: true, slots: [0, 1, 2, 3] },
+            { address: 4, online: true, slots: [12, 13, 14, 15] },
+        ],
+        slots: [
+            { index: 1, present: true, material: 'PLA', color: '#FF0000', external: false },
+            { index: 14, present: true, material: 'PLA', color: '#0000FF', external: false },
+        ],
+    })
+    const request = vi.fn().mockImplementation((method: string) => {
+        if (method === 'server.files.metadata') {
+            return Promise.resolve({
+                filament_colors: ['#FF0000', '#0000FF'],
+                filament_type: 'PLA;PLA',
+                filament_weights: [5, 4],
+            })
+        }
+        return Promise.resolve({})
+    })
+    const dispatch = vi.fn().mockResolvedValue(undefined)
+    const printer = Vue.observable({
+        box,
+        box_api: { backend_ready: true, active_request_id: null },
+        print_stats: { state: 'standby' },
+    })
+    const server = Vue.observable({ klippy_connected: true, klippy_state: 'ready' })
+    const dialog = new CfsPrintDialog({
+        beforeCreate() {
+            Object.assign(this, {
+                $store: {
+                    state: {
+                        printer,
+                        server,
+                        socket: { isConnected: true },
+                    },
+                    dispatch,
+                },
+                $socket: { request },
+                $t: (key: string) => key,
+            })
+        },
+    })
+    return { dialog, box, printer, server, request, dispatch }
+}
+
+describe('CFS print dialog', () => {
+    it('suggests slots across units and starts with one native mapping command', async () => {
+        const { dialog, box, printer, server, request } = fixture()
+        try {
+            cfsPrintDialog.filename = 'models/test.gcode'
+            await Vue.nextTick()
+            await Promise.resolve()
+            await Vue.nextTick()
+            expect(dialog.mapping).toEqual({ 0: 1, 1: 14 })
+            expect(dialog.hasChoices).toBe(true)
+            expect(dialog.canStart).toBe(true)
+            printer.print_stats.state = 'printing'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            printer.print_stats.state = 'paused'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            printer.print_stats.state = 'standby'
+            server.klippy_state = 'shutdown'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            server.klippy_state = 'ready'
+            box.boxes[1].online = false
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            box.boxes[0].online = false
+            await Vue.nextTick()
+            expect(dialog.hasChoices).toBe(false)
+            box.boxes[0].online = true
+            box.boxes[1].online = true
+            await Vue.nextTick()
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
+            expect(request).toHaveBeenCalledWith('printer.gcode.script', {
+                script: 'BOX_PRINT_START FILENAME="models/test.gcode" MAP=0:1,1:14',
+            })
+            expect(cfsPrintDialog.filename).toBe('')
+        } finally {
+            dialog.$destroy()
+            cfsPrintDialog.filename = ''
+        }
+    })
+})
