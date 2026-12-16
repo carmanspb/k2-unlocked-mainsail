@@ -31,17 +31,19 @@ function fixture() {
         return Promise.resolve({})
     })
     const dispatch = vi.fn().mockResolvedValue(undefined)
+    const printer = Vue.observable({
+        box,
+        box_api: { backend_ready: true, active_request_id: null },
+        print_stats: { state: 'standby' },
+    })
+    const server = Vue.observable({ klippy_connected: true, klippy_state: 'ready' })
     const dialog = new CfsPrintDialog({
         beforeCreate() {
             Object.assign(this, {
                 $store: {
                     state: {
-                        printer: {
-                            box,
-                            box_api: { backend_ready: true, active_request_id: null },
-                            print_stats: { state: 'standby' },
-                        },
-                        server: { klippy_connected: true, klippy_state: 'ready' },
+                        printer,
+                        server,
                         socket: { isConnected: true },
                     },
                     dispatch,
@@ -51,12 +53,12 @@ function fixture() {
             })
         },
     })
-    return { dialog, box, request, dispatch }
+    return { dialog, box, printer, server, request, dispatch }
 }
 
 describe('CFS print dialog', () => {
     it('suggests slots across units and starts with one native mapping command', async () => {
-        const { dialog, box, request } = fixture()
+        const { dialog, box, printer, server, request } = fixture()
         try {
             cfsPrintDialog.filename = 'models/test.gcode'
             await Vue.nextTick()
@@ -65,6 +67,17 @@ describe('CFS print dialog', () => {
             expect(dialog.mapping).toEqual({ 0: 1, 1: 14 })
             expect(dialog.hasChoices).toBe(true)
             expect(dialog.canStart).toBe(true)
+            printer.print_stats.state = 'printing'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            printer.print_stats.state = 'paused'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            printer.print_stats.state = 'standby'
+            server.klippy_state = 'shutdown'
+            await Vue.nextTick()
+            expect(dialog.canStart).toBe(false)
+            server.klippy_state = 'ready'
             box.boxes[1].online = false
             await Vue.nextTick()
             expect(dialog.canStart).toBe(false)
