@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import CfsPrintDialog from '@/components/panels/cfs/CfsPrintDialog.vue'
 import { cfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
 
-function fixture() {
+function fixture(metadataRequest?: Promise<unknown>) {
     const box = Vue.observable({
         print_mapping_version: 1,
         data_ready: true,
@@ -22,6 +22,7 @@ function fixture() {
     })
     const request = vi.fn().mockImplementation((method: string) => {
         if (method === 'server.files.metadata') {
+            if (metadataRequest) return metadataRequest
             return Promise.resolve({
                 filament_colors: ['#FF0000', '#0000FF'],
                 filament_type: 'PLA;PLA',
@@ -57,6 +58,38 @@ function fixture() {
 }
 
 describe('CFS print dialog', () => {
+    it('closes while metadata is pending and ignores a late response', async () => {
+        let resolveMetadata: (value: unknown) => void = () => {
+            throw new Error('Metadata request was not created')
+        }
+        const metadataRequest = new Promise<unknown>((resolve) => {
+            resolveMetadata = resolve
+        })
+        const { dialog } = fixture(metadataRequest)
+        try {
+            cfsPrintDialog.filename = 'models/slow.gcode'
+            await Vue.nextTick()
+            expect(dialog.metadataLoading).toBe(true)
+            expect(dialog.open).toBe(true)
+
+            const close: unknown = Reflect.get(dialog, 'close')
+            if (typeof close !== 'function') throw new Error('CFS close action is unavailable')
+            close.call(dialog)
+            expect(cfsPrintDialog.filename).toBe('')
+            expect(dialog.open).toBe(false)
+
+            resolveMetadata({ filament_colors: ['#FF0000'], filament_type: 'PLA' })
+            await Promise.resolve()
+            await Vue.nextTick()
+            expect(dialog.filaments).toEqual([])
+            expect(dialog.mapping).toEqual({})
+            expect(dialog.metadataLoading).toBe(false)
+        } finally {
+            dialog.$destroy()
+            cfsPrintDialog.filename = ''
+        }
+    })
+
     it('suggests slots across units and starts with one native mapping command', async () => {
         const { dialog, box, printer, server, request } = fixture()
         try {

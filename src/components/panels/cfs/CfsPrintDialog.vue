@@ -13,8 +13,8 @@
                 <v-alert v-if="box?.print_mapping_version !== 1" dense text type="warning">
                     {{ $t('Panels.CfsPanel.PrintMappingUnavailable') }}
                 </v-alert>
-                <v-progress-linear v-if="loading" indeterminate color="primary" />
-                <v-alert v-if="!loading && filaments.length && !hasChoices" dense text type="warning">
+                <v-progress-linear v-if="metadataLoading" indeterminate color="primary" />
+                <v-alert v-if="!metadataLoading && filaments.length && !hasChoices" dense text type="warning">
                     {{ $t('Panels.CfsPanel.NoEligibleSlots') }}
                 </v-alert>
                 <v-alert
@@ -61,8 +61,8 @@
             </v-card-text>
             <v-card-actions>
                 <v-spacer />
-                <v-btn text :disabled="loading" @click="close">{{ $t('Buttons.Cancel') }}</v-btn>
-                <v-btn color="primary" :loading="loading" :disabled="!canStart" @click="startPrint">
+                <v-btn text :disabled="submitting" @click="close">{{ $t('Buttons.Cancel') }}</v-btn>
+                <v-btn color="primary" :loading="submitting" :disabled="!canStart" @click="startPrint">
                     {{ $t('Panels.CfsPanel.StartPrint') }}
                 </v-btn>
             </v-card-actions>
@@ -89,7 +89,8 @@ import type { CfsPrinterStatus } from './protocol'
 export default class CfsPrintDialog extends Mixins(BaseMixin) {
     filaments: PrintFilament[] = []
     mapping: Record<number, number> = {}
-    loading = false
+    metadataLoading = false
+    submitting = false
     loadRequest = 0
     error = ''
 
@@ -108,7 +109,8 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
     get canStart() {
         const box = this.box
         return (
-            !this.loading &&
+            !this.metadataLoading &&
+            !this.submitting &&
             this.klipperReadyForGui &&
             !this.printerIsPrinting &&
             !!box &&
@@ -156,9 +158,9 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
         this.filaments = []
         this.mapping = {}
         this.error = ''
-        this.loading = false
+        this.metadataLoading = false
         if (!filename) return
-        this.loading = true
+        this.metadataLoading = true
         try {
             const metadata = await this.$socket.request('server.files.metadata', { filename })
             if (request !== this.loadRequest || this.filename !== filename || !this.box) return
@@ -168,17 +170,20 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
             if (request === this.loadRequest && this.filename === filename)
                 this.error = error instanceof Error ? error.message : String(error)
         } finally {
-            if (request === this.loadRequest && this.filename === filename) this.loading = false
+            if (request === this.loadRequest && this.filename === filename) this.metadataLoading = false
         }
     }
 
     close() {
-        if (!this.loading) cfsPrintDialog.filename = ''
+        if (this.submitting) return
+        ++this.loadRequest
+        this.metadataLoading = false
+        cfsPrintDialog.filename = ''
     }
 
     async startPrint() {
         if (!this.canStart) return
-        this.loading = true
+        this.submitting = true
         this.error = ''
         try {
             await this.$socket.request('printer.gcode.script', {
@@ -189,7 +194,7 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
         } catch (error) {
             this.error = error instanceof Error ? error.message : String(error)
         } finally {
-            this.loading = false
+            this.submitting = false
         }
     }
 }
