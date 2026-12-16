@@ -20,6 +20,8 @@ export interface CfsBox {
 
 export interface CfsPrinterStatus {
     data_ready: boolean
+    print_mapping_version?: number
+    filament_detected?: boolean | null
     loaded_slot: number | null
     boxes: CfsBox[]
     materials?: Record<string, { target_temp: number | null }>
