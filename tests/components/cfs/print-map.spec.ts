@@ -48,6 +48,17 @@ describe('CFS print mapping', () => {
         )
     })
 
+    it('uses project extruder colors before filament preset colors', () => {
+        const filaments = fileFilaments({
+            extruder_colors: ['#FF0000', '#0000FF'],
+            filament_colors: ['#0000FF', '#FF0000'],
+            filament_type: 'PLA;PLA',
+            filament_weights: [1, 1],
+        })
+        expect(filaments.map((filament) => filament.color)).toEqual(['#FF0000', '#0000FF'])
+        expect(suggestPrintMap(filaments, status)).toEqual({ 0: 1, 1: 14 })
+    })
+
     it('does not offer offline slots or the external spool for a multicolor file', () => {
         expect(eligibleSlots(status, 2).map((slot) => slot.index)).toEqual([0, 1, 14])
         expect(

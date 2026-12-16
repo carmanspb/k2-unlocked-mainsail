@@ -1,3 +1,5 @@
+import { getFileFilamentColors } from '@/plugins/helpers'
+
 export interface PrintFilament {
     tool: number
     color: string
@@ -55,7 +57,7 @@ export const materialMatches = (required: string, actual: string) =>
     !required || normalizedMaterial(required) === normalizedMaterial(actual)
 
 export function fileFilaments(metadata: PrintMetadata): PrintFilament[] {
-    const colors = metadata.filament_colors?.length ? metadata.filament_colors : (metadata.extruder_colors ?? [])
+    const colors = getFileFilamentColors(metadata)
     const materials = split(metadata.filament_type)
     const used = metadata.filament_weights?.some((weight) => weight > 0)
         ? metadata.filament_weights.flatMap((weight, tool) => (weight > 0 ? [tool] : []))

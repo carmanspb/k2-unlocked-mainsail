@@ -636,7 +636,7 @@ export function generateTimestamp(date: Date = new Date()): string {
  * @param file - The G-code file object containing `filament_colors` and/or `extruder_colors`.
  * @returns Array of color strings (hex format, e.g. `#FF3232`), one per tool/slot. Empty if none are available.
  */
-export function getFileFilamentColors(file: FileStateGcodefile): string[] {
+export function getFileFilamentColors(file: Pick<FileStateGcodefile, 'extruder_colors' | 'filament_colors'>): string[] {
     const extruder = file.extruder_colors ?? []
     if (extruder.length) return extruder
 
