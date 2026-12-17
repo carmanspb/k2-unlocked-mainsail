@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import CfsPrintDialog from '@/components/panels/cfs/CfsPrintDialog.vue'
 import { cfsPrintDialog } from '@/components/panels/cfs/print-dialog-state'
 
-function fixture(metadataRequest?: Promise<unknown>) {
+function fixture(metadataRequest?: Promise<unknown>, singleSlot = false) {
     const box = Vue.observable({
         print_mapping_version: 1,
         data_ready: true,
@@ -17,7 +17,7 @@ function fixture(metadataRequest?: Promise<unknown>) {
         ],
         slots: [
             { index: 1, present: true, material: 'PLA', color: '#FF0000', external: false },
-            { index: 14, present: true, material: 'PLA', color: '#0000FF', external: false },
+            ...(singleSlot ? [] : [{ index: 14, present: true, material: 'PLA', color: '#0000FF', external: false }]),
         ],
     })
     const request = vi.fn().mockImplementation((method: string) => {
@@ -58,6 +58,43 @@ function fixture(metadataRequest?: Promise<unknown>) {
 }
 
 describe('CFS print dialog', () => {
+    it.each([
+        ['missing metadata', () => Promise.resolve(null), false],
+        ['metadata request failure', () => Promise.reject(new Error('Metadata unavailable')), true],
+    ])('allows manual slot selection after %s', async (_case, createMetadataRequest, unavailable) => {
+        const { dialog, request } = fixture(createMetadataRequest(), true)
+        try {
+            cfsPrintDialog.filename = 'models/no-filament.gcode'
+            await Vue.nextTick()
+            await Promise.resolve()
+            await Vue.nextTick()
+
+            expect(dialog.filaments).toEqual([{ tool: 0, color: '', material: '' }])
+            expect(dialog.metadataUnavailable).toBe(unavailable)
+            const choicesFor: unknown = Reflect.get(dialog, 'choicesFor')
+            if (typeof choicesFor !== 'function') throw new Error('CFS slot choices are unavailable')
+            const choices: Array<{ value: number }> = choicesFor.call(dialog, dialog.filaments[0])
+            expect(choices.map((choice) => choice.value)).toEqual([1])
+            expect(dialog.mapping).toEqual({})
+            expect(dialog.canStart).toBe(false)
+
+            const setMapping: unknown = Reflect.get(dialog, 'setMapping')
+            if (typeof setMapping !== 'function') throw new Error('CFS mapping action is unavailable')
+            setMapping.call(dialog, 0, 1)
+            expect(dialog.canStart).toBe(true)
+
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
+            expect(request).toHaveBeenCalledWith('printer.gcode.script', {
+                script: 'BOX_PRINT_START FILENAME="models/no-filament.gcode" MAP=0:1',
+            })
+        } finally {
+            dialog.$destroy()
+            cfsPrintDialog.filename = ''
+        }
+    })
+
     it('closes while metadata is pending and ignores a late response', async () => {
         let resolveMetadata: (value: unknown) => void = () => {
             throw new Error('Metadata request was not created')
