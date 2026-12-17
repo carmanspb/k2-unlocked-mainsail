@@ -6,7 +6,7 @@
             <v-card-text>
                 <v-alert v-if="error" dense text type="error">
                     {{ error }}
-                    <v-btn v-if="!filaments.length" small text @click="onFilenameChange(filename)">
+                    <v-btn v-if="metadataUnavailable" small text @click="onFilenameChange(filename)">
                         {{ $t('Panels.CfsPanel.RetryMetadata') }}
                     </v-btn>
                 </v-alert>
@@ -93,6 +93,7 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
     submitting = false
     loadRequest = 0
     error = ''
+    metadataUnavailable = false
 
     get filename() {
         return cfsPrintDialog.filename
@@ -158,17 +159,24 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
         this.filaments = []
         this.mapping = {}
         this.error = ''
+        this.metadataUnavailable = false
         this.metadataLoading = false
         if (!filename) return
         this.metadataLoading = true
         try {
             const metadata = await this.$socket.request('server.files.metadata', { filename })
             if (request !== this.loadRequest || this.filename !== filename || !this.box) return
-            this.filaments = fileFilaments(metadata)
-            this.mapping = suggestPrintMap(this.filaments, this.box)
+            this.filaments = fileFilaments(metadata ?? {})
+            this.mapping = this.filaments.some((filament) => filament.color || filament.material)
+                ? suggestPrintMap(this.filaments, this.box)
+                : {}
         } catch (error) {
-            if (request === this.loadRequest && this.filename === filename)
+            if (request === this.loadRequest && this.filename === filename && this.box) {
                 this.error = error instanceof Error ? error.message : String(error)
+                this.metadataUnavailable = true
+                this.filaments = fileFilaments({})
+                this.mapping = {}
+            }
         } finally {
             if (request === this.loadRequest && this.filename === filename) this.metadataLoading = false
         }
