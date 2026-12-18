@@ -106,7 +106,9 @@ describe('CFS print dialog', () => {
 
             expect(dialog.filaments).toEqual([])
             expect(dialog.canStart).toBe(true)
-            await Reflect.get(dialog, 'startPrint').call(dialog)
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
             expect(request).toHaveBeenCalledWith('printer.print.start', { filename: 'models/benchmark.gcode' })
             expect(request).not.toHaveBeenCalledWith('printer.gcode.script', expect.anything())
         } finally {
@@ -123,17 +125,23 @@ describe('CFS print dialog', () => {
             await Promise.resolve()
             await Vue.nextTick()
 
-            const choices = Reflect.get(dialog, 'choicesFor').call(dialog, dialog.filaments[0])
+            const choicesFor: unknown = Reflect.get(dialog, 'choicesFor')
+            if (typeof choicesFor !== 'function') throw new Error('CFS slot choices are unavailable')
+            const choices = choicesFor.call(dialog, dialog.filaments[0])
             expect(choices).toContainEqual(expect.objectContaining({ value: 16 }))
-            Reflect.get(dialog, 'setMapping').call(dialog, 0, 16)
+            const setMapping: unknown = Reflect.get(dialog, 'setMapping')
+            if (typeof setMapping !== 'function') throw new Error('CFS mapping action is unavailable')
+            setMapping.call(dialog, 0, 16)
             expect(dialog.canStart).toBe(false)
-            await Reflect.get(dialog, 'startPrint').call(dialog)
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
             expect(request).not.toHaveBeenCalledWith('printer.gcode.script', expect.anything())
 
             box.loaded_slot = 16
             box.filament_detected = true
             expect(dialog.canStart).toBe(true)
-            await Reflect.get(dialog, 'startPrint').call(dialog)
+            await startPrint.call(dialog)
             expect(request).toHaveBeenCalledWith('printer.gcode.script', {
                 script: 'BOX_PRINT_START FILENAME="models/single.gcode" MAP=0:16',
             })
