@@ -269,9 +269,7 @@
                                     :color="color"
                                     :aria-label="color"
                                     :aria-pressed="profileColor?.toUpperCase() === color"
-                                    @click="profile.values.color = color">
-                                    <v-icon v-if="profileColor?.toUpperCase() === color">{{ mdiCheck }}</v-icon>
-                                </v-btn>
+                                    @click="profile.values.color = color" />
                             </div>
                             <v-text-field
                                 v-model="profile.values.color"
@@ -332,7 +330,6 @@
 <script lang="ts">
 import {
     mdiArrowLeft,
-    mdiCheck,
     mdiChevronRight,
     mdiEyeOutline,
     mdiMulticast,
@@ -370,23 +367,30 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     profile: (CfsProfile & { readOnly: boolean; values: CfsProfileValues; session: string }) | null = null
     mdiArrowLeft = mdiArrowLeft
     mdiChevronRight = mdiChevronRight
-    mdiCheck = mdiCheck
+
     profilePage: 'details' | 'material' | 'color' = 'details'
     materialGroup = 'All'
     materialGroups = ['All', 'PLA', 'PETG', 'ABS', 'TPU', 'Other']
+    // Match the touchscreen presets exactly for automatic refill.
     palette = [
-        '#20252D',
-        '#E7E7E2',
-        '#848D9C',
-        '#D94655',
-        '#EB9541',
-        '#EECC51',
-        '#509B72',
-        '#24A9B8',
-        '#3889F4',
-        '#5035CE',
-        '#D776A8',
-        '#AC7B5D',
+        '#000000',
+        '#808080',
+        '#C0C0C0',
+        '#FFFFFF',
+        '#D2B48C',
+        '#8B4513',
+        '#C12E1F',
+        '#FF0000',
+        '#FF8000',
+        '#FFD700',
+        '#FFFF00',
+        '#00FF00',
+        '#008000',
+        '#00FFFF',
+        '#0000FF',
+        '#0A2989',
+        '#800080',
+        '#9E007E',
     ]
     selection: { index: number | null; topology: string } | null = null
     unitAddress: number | null = null
@@ -941,5 +945,9 @@ export default class CfsPanel extends Mixins(BaseMixin) {
 .cfs-color-grid .v-btn {
     min-width: 0;
     padding: 0;
+}
+.cfs-color-grid .v-btn[aria-pressed='true'] {
+    outline: 2px solid var(--v-primary-base);
+    outline-offset: 1px;
 }
 </style>
