@@ -185,7 +185,8 @@ export default class CfsPrintDialog extends Mixins(BaseMixin) {
             const filaments = fileFilaments(metadata ?? {})
             this.startWithoutCfs =
                 !!metadata &&
-                !(metadata.filament_total && metadata.filament_total > 0) &&
+                !((metadata.filament_total ?? 0) > 0) &&
+                !((metadata.filament_weight_total ?? 0) > 0) &&
                 !metadata.filament_weights?.some((weight) => weight > 0) &&
                 !metadata.referenced_tools?.length &&
                 filaments.every((filament) => !filament.color && !filament.material)

@@ -61,6 +61,7 @@ function fixture(metadataRequest?: Promise<unknown>, singleSlot = false) {
 describe('CFS print dialog', () => {
     it.each([
         ['missing metadata', () => Promise.resolve(null), false],
+        ['metadata with only total weight', () => Promise.resolve({ filament_weight_total: 5 }), false],
         ['metadata request failure', () => Promise.reject(new Error('Metadata unavailable')), true],
     ])('allows manual slot selection after %s', async (_case, createMetadataRequest, unavailable) => {
         const { dialog, request } = fixture(createMetadataRequest(), true)
