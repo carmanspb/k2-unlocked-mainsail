@@ -2,10 +2,14 @@
 
 <template>
     <v-row>
-        <v-col class="col-12 col-md-8 pt-0 pt-md-3" :order="$vuetify.breakpoint.mdAndUp ? '' : '2'">
+        <v-col
+            cols="12"
+            :md="supportsTimelapseControls ? 8 : 12"
+            class="pt-0 pt-md-3"
+            :order="$vuetify.breakpoint.mdAndUp ? '' : '2'">
             <timelapse-files-panel></timelapse-files-panel>
         </v-col>
-        <v-col class="col-12 col-md-4" :order="$vuetify.breakpoint.mdAndUp ? '' : '1'">
+        <v-col v-if="supportsTimelapseControls" class="col-12 col-md-4" :order="$vuetify.breakpoint.mdAndUp ? '' : '1'">
             <timelapse-status-panel></timelapse-status-panel>
         </v-col>
     </v-row>
@@ -18,5 +22,9 @@ import TimelapseStatusPanel from '@/components/panels/Timelapse/TimelapseStatusP
 @Component({
     components: { TimelapseStatusPanel, TimelapseFilesPanel },
 })
-export default class PageTimelapse extends Mixins(BaseMixin) {}
+export default class PageTimelapse extends Mixins(BaseMixin) {
+    get supportsTimelapseControls(): boolean {
+        return this.moonrakerComponents.includes('timelapse')
+    }
+}
 </script>
