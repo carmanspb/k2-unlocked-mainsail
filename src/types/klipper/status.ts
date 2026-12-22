@@ -165,6 +165,7 @@ export interface CanbusStatsStatus {
 export interface DisplayStatusStatus {
     progress: number
     message: string | null
+    activity?: { phase: string; duration: number | null } | null
 }
 
 export interface EndstopPhaseStatus {

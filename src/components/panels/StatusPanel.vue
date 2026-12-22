@@ -332,7 +332,19 @@ export default class StatusPanel extends Mixins(BaseMixin) {
     }
 
     get display_message() {
-        return this.$store.state.printer.display_status?.message ?? null
+        const display = this.$store.state.printer.display_status
+        const activity = display?.activity
+        if (activity) {
+            const key = 'PrinterActivity.' + activity.phase
+            if (activity.phase === 'soaking_bed' && activity.duration && activity.duration > 0) {
+                const seconds = Math.ceil(activity.duration)
+                return seconds % 60 === 0
+                    ? this.$tc('PrinterActivity.soak_minutes', seconds / 60)
+                    : this.$tc('PrinterActivity.soak_seconds', seconds)
+            }
+            if (this.$te(key, 'en')) return this.$t(key)
+        }
+        return display?.message ?? null
     }
 
     get print_stats_message() {
