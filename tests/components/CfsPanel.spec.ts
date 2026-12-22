@@ -21,6 +21,10 @@ interface CfsPanelInstance extends Vue {
     profile: { readOnly: boolean } | null
     selectedIndex: number | null
     operation: CfsOperation | null
+    readingRfid: boolean
+    operationSlotIndex: number | null
+    operationSlotLabel: string
+    spoolActivity(index: number): string | undefined
     error: string
     visibleUnit: CfsBox | undefined
     slotColor(index: number, online: boolean): string | undefined
@@ -88,7 +92,7 @@ function fixture() {
                     },
                 },
                 $socket: { request },
-                $t: (key: string) => key,
+                $t: (key: string, values?: { slot: string }) => values?.slot ?? key,
             })
         },
     })
@@ -162,6 +166,75 @@ describe('K2 CFS dashboard', () => {
         expect(render().isComment).toBe(true)
         socket.isConnected = true
         expect(render().isComment).toBe(false)
+        panel.$destroy()
+    })
+
+    it('tracks the RFID request slot independently of the selection and scan phase', () => {
+        const { panel, api } = fixture()
+        panel.selectUnit(1)
+        panel.select(0)
+        api.active_request_id = 'test:1'
+        api.results.push({
+            request_id: 'test:1',
+            request: { operation: 'rfid_refresh', slot: 15, topology: api.topology },
+            state: 'accepted',
+            terminal: false,
+            cancel_requested: false,
+            uncertain: false,
+            progress: null,
+            error: null,
+        })
+        const operation = api.results[0]
+        expect(panel.operationSlotLabel).toBe('4D')
+        expect(panel.readingRfid).toBe(false)
+        operation.state = 'running'
+        expect(panel.readingRfid).toBe(true)
+        expect(panel.operationSlotIndex).toBe(15)
+        expect(panel.selectedIndex).toBe(0)
+        operation.cancel_requested = true
+        expect(panel.readingRfid).toBe(true)
+        operation.state = 'resolving_metadata'
+        expect(panel.readingRfid).toBe(false)
+        expect(panel.operationSlotLabel).toBe('4D')
+        api.topology = 'updated'
+        expect(panel.operationSlotIndex).toBeNull()
+        panel.$destroy()
+    })
+
+    it('animates the spool that is feeding or retracting during a filament change', () => {
+        const { panel, api } = fixture()
+        api.active_request_id = 'test:1'
+        api.results.push({
+            request_id: 'test:1',
+            request: { operation: 'load', slot: 15, topology: api.topology },
+            state: 'running',
+            terminal: false,
+            cancel_requested: false,
+            uncertain: false,
+            progress: { message: null, state: 'running', source: 0, steps: [{ name: 'heat', state: 'active' }] },
+            error: null,
+        })
+        const operation = api.results[0]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-active')
+        expect(panel.spoolActivity(0)).toBeUndefined()
+
+        operation.progress!.steps = [{ name: 'unload', state: 'active' }]
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-retracting')
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        expect(panel.operationSlotLabel).toBe('1A')
+
+        operation.progress!.steps = [{ name: 'load', state: 'active' }]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.operationSlotLabel).toBe('4D')
+
+        operation.request = { operation: 'unload', slot: 'external', topology: api.topology }
+        operation.progress = { message: null, state: 'running', source: 16, steps: [{ name: 'pull', state: 'active' }] }
+        expect(panel.spoolActivity(16)).toBe('cfs-spool-active')
+
+        operation.state = 'waiting_for_user'
+        operation.terminal = true
+        expect(panel.spoolActivity(16)).toBeUndefined()
         panel.$destroy()
     })
 

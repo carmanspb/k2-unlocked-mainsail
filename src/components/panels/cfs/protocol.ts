@@ -32,14 +32,21 @@ export interface CfsPrinterStatus {
 
 export type CfsAction = 'load' | 'unload' | 'rfid_refresh'
 
+type CfsFilamentStep = 'cut' | 'heat' | 'insert' | 'load' | 'pull' | 'purge' | 'return' | 'temperature' | 'unload'
+
 export interface CfsOperation {
     request_id: string
-    request: { operation: CfsAction }
+    request: { operation: CfsAction; slot?: number | 'external' | 'loaded'; topology?: string }
     state: string
     terminal: boolean
     cancel_requested: boolean
     uncertain: boolean
-    progress: { message: string | null } | null
+    progress: {
+        message: string | null
+        state?: string
+        source?: number | null
+        steps?: { name: CfsFilamentStep; state: string }[]
+    } | null
     error: { code: string; message: string } | null
 }
 
