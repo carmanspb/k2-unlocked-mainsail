@@ -19,7 +19,11 @@
                 :type="operation.error || operation.uncertain ? 'warning' : 'info'"
                 @input="dismissOperation">
                 {{ $t('Panels.CfsPanel.Actions.' + operation.request.operation) }} ·
-                {{ $t('Panels.CfsPanel.States.' + operation.state) }}
+                <template v-if="operationSlotLabel">{{ operationSlotLabel }} ·</template>
+                {{ operationStatusLabel }}
+                <div v-if="readingRfid && operation.cancel_requested">
+                    {{ $t('Panels.CfsPanel.RfidCancelPending') }}
+                </div>
                 <div v-if="operation.error || operation.progress?.message">
                     {{ operation.error?.message || operation.progress?.message }}
                 </div>
@@ -30,7 +34,7 @@
                     text
                     :disabled="pending || operation.cancel_requested || !klipperReadyForGui"
                     @click="cancel(operation.request_id)">
-                    {{ $t('Panels.CfsPanel.CancelOperation') }}
+                    {{ $t(readingRfid ? 'Panels.CfsPanel.CancelRfidAfterScan' : 'Panels.CfsPanel.CancelOperation') }}
                 </v-btn>
             </v-alert>
             <v-alert
@@ -77,6 +81,7 @@
                         @click="select(externalSlot.index)">
                         <span
                             class="cfs-spool"
+                            :class="spoolActivity(externalSlot.index)"
                             :style="{ '--spool-color': slotColor(externalSlot.index, true) }"
                             aria-hidden="true"></span>
                         <span class="cfs-material" :title="slotLabel(externalSlot, true)">
@@ -135,10 +140,13 @@
                                 @click="select(index)">
                                 <span
                                     class="cfs-spool"
-                                    :class="{
-                                        'cfs-spool-empty':
-                                            !visibleUnit.online || !box.data_ready || !slotByIndex[index]?.present,
-                                    }"
+                                    :class="[
+                                        spoolActivity(index),
+                                        {
+                                            'cfs-spool-empty':
+                                                !visibleUnit.online || !box.data_ready || !slotByIndex[index]?.present,
+                                        },
+                                    ]"
                                     :style="{ '--spool-color': slotColor(index, visibleUnit.online) }"
                                     aria-hidden="true"></span>
                                 <span
@@ -453,6 +461,46 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         return operation?.request_id === this.dismissedOperationId ? null : operation
     }
 
+    get operationRunning(): boolean {
+        return this.operation?.state === 'running' && !this.operation.terminal
+    }
+
+    get readingRfid(): boolean {
+        return this.operationRunning && this.operation?.request.operation === 'rfid_refresh'
+    }
+
+    get filamentStep() {
+        const progress = this.operation?.progress
+        if (!this.operationRunning || this.readingRfid || progress?.state !== 'running') return undefined
+        return progress.steps?.find((step) => step.state === 'active')?.name
+    }
+
+    get operationStatusLabel() {
+        if (this.readingRfid) return this.$t('Panels.CfsPanel.ReadingRfid')
+        if (this.filamentStep) return this.$t('Panels.CfsPanel.FilamentSteps.' + this.filamentStep)
+        return this.$t('Panels.CfsPanel.States.' + this.operation?.state)
+    }
+
+    get operationSlotIndex(): number | null {
+        const operation = this.operation
+        if (!operation || operation.request.topology !== this.api.topology) return null
+        const { request, progress } = operation
+        if (this.filamentStep === 'unload' || this.filamentStep === 'pull') return progress?.source ?? null
+        if (request.slot === 'external') return this.externalSlot?.index ?? null
+        if (request.slot === 'loaded') return progress?.source ?? this.box.loaded_slot
+        return typeof request.slot === 'number' ? request.slot : null
+    }
+
+    get operationSlotLabel() {
+        const index = this.operationSlotIndex
+        if (index === null) return ''
+        if (index === this.externalSlot?.index) return this.$t('Panels.CfsPanel.ExternalSpool')
+        const unit = this.box.boxes.find((unit) => unit.slots.includes(index))
+        if (!unit) return ''
+        const slot = unit.address + this.slotLetters[unit.slots.indexOf(index)]
+        return this.$t('Panels.CfsPanel.Slot', { slot })
+    }
+
     @Watch('latestOperation', { immediate: true })
     onOperationChange(operation: CfsOperation | null) {
         const key = operation
@@ -525,6 +573,15 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         const online = slot.external || this.box.boxes.some((unit) => unit.online && unit.slots.includes(slot.index))
 
         return online && this.api.capabilities.operations.includes(action)
+    }
+
+    spoolActivity(index: number): string | undefined {
+        if (!this.operationRunning || this.operationSlotIndex !== index) return undefined
+        if (this.filamentStep === 'unload') return 'cfs-spool-retracting'
+        if (this.readingRfid || this.filamentStep === 'load' || this.filamentStep === 'purge') {
+            return 'cfs-spool-feeding'
+        }
+        return 'cfs-spool-active'
     }
 
     isLoaded(index: number) {
@@ -900,6 +957,30 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     background: repeating-conic-gradient(transparent 0deg 105deg, #1d222c 107deg 120deg);
     mask-image: radial-gradient(circle, transparent 33%, black 35% 59%, transparent 61%);
     content: '';
+}
+
+.cfs-spool-active,
+.cfs-spool-feeding,
+.cfs-spool-retracting {
+    outline: 2px solid var(--v-primary-base, #2196f3);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .cfs-spool-feeding::after,
+    .cfs-spool-retracting::after {
+        animation: cfs-spool-spin 1.5s linear infinite;
+    }
+
+    .cfs-spool-retracting::after {
+        animation-direction: reverse;
+    }
+}
+
+@keyframes cfs-spool-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .cfs-spool-empty {
