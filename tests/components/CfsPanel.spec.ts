@@ -459,6 +459,29 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('routes Load and Unload to the selected physical slot across CFS units', async () => {
+        const { panel, box, request } = fixture()
+        box.loaded_slot = 15
+        panel.select(15)
+        panel.selectUnit(2)
+        await panel.submit('unload')
+        expect(request).not.toHaveBeenCalled()
+
+        panel.select(5)
+        await panel.submit('load')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'load', slot: 5 }),
+        })
+
+        panel.selectUnit(4)
+        panel.select(15)
+        await panel.submit('unload')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'unload', slot: 15 }),
+        })
+        panel.$destroy()
+    })
+
     it('uses the global physical index for the last slot on box four', async () => {
         const { panel, request } = fixture()
         panel.select(15)

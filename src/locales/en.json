@@ -748,7 +748,6 @@
                 "ReadAtStartup": "Read RFID at startup",
                 "ReadOnInsertion": "Read RFID on insertion",
                 "RefillMatchingHint": "Load at least two spools with the same material and color for auto refill.",
-                "RefillSequence": "Auto refill sequence",
                 "SaveFailed": "Could not save the CFS setting.",
                 "Title": "CFS settings"
             },

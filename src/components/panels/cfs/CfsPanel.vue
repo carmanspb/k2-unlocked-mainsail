@@ -1,8 +1,8 @@
 <template>
     <panel
         v-if="klipperReadyForGui"
-        :title="$t('Panels.CfsPanel.Headline')"
-        :icon="mdiMulticast"
+        :title="$t(visibleUnit || !externalSlot ? 'Panels.CfsPanel.Headline' : 'Panels.CfsPanel.ExternalSpool')"
+        :icon="visibleUnit ? mdiMulticast : ''"
         :collapsible="true"
         card-class="cfs-panel">
         <v-card-text class="pt-1">
@@ -71,7 +71,9 @@
                     v-if="externalSlot"
                     class="cfs-holder cfs-source"
                     :class="{ 'cfs-holder-selected': selectedIndex === externalSlot.index }">
-                    <div class="cfs-slot-heading cfs-slot-name">{{ $t('Panels.CfsPanel.ExternalSpool') }}</div>
+                    <div v-if="visibleUnit" class="cfs-slot-heading cfs-slot-name">
+                        {{ $t('Panels.CfsPanel.ExternalSpool') }}
+                    </div>
                     <v-btn
                         text
                         block
@@ -175,26 +177,127 @@
                     </div>
                 </div>
             </div>
-            <div v-if="visibleUnit" class="text-caption text-right mt-1">
-                <span v-if="!visibleUnit.online">{{ $t('Panels.CfsPanel.Offline') }}</span>
-                <template v-else>
-                    <span
-                        v-if="visibleUnit.temp_c !== null"
-                        class="d-inline-flex align-center"
-                        :aria-label="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })"
-                        :title="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })">
-                        <v-icon small class="mr-1" aria-hidden="true">{{ mdiThermometer }}</v-icon>
-                        {{ visibleUnit.temp_c }} °C
-                    </span>
-                    <span
-                        v-if="visibleUnit.humidity_pct !== null"
-                        class="ml-2 d-inline-flex align-center"
-                        :aria-label="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })"
-                        :title="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })">
-                        <v-icon small class="mr-1" aria-hidden="true">{{ mdiWaterPercent }}</v-icon>
-                        {{ visibleUnit.humidity_pct }}%
-                    </span>
-                </template>
+            <div v-if="visibleUnit" class="cfs-toolbar mb-2">
+                <div class="cfs-actions d-flex align-center">
+                    <v-btn
+                        class="px-1 px-sm-3"
+                        small
+                        :disabled="
+                            !canSubmit('load') || !selectedSlot?.present || selectedSlot?.index === box.loaded_slot
+                        "
+                        @click="submit('load')">
+                        {{ $t('Panels.CfsPanel.Actions.load') }}
+                    </v-btn>
+                    <v-btn
+                        class="px-1 px-sm-3"
+                        small
+                        :disabled="!canSubmit('unload') || selectedSlot?.index !== box.loaded_slot"
+                        @click="submit('unload')">
+                        {{ $t('Panels.CfsPanel.Actions.unload') }}
+                    </v-btn>
+                    <v-dialog
+                        v-model="settingsOpen"
+                        class="d-flex align-center"
+                        max-width="460"
+                        scrollable
+                        :persistent="pending"
+                        @input="settingsError = ''">
+                        <template #activator="{ attrs, on }">
+                            <v-btn
+                                v-if="availableSettings.length"
+                                icon
+                                small
+                                :aria-label="$t('Panels.CfsPanel.Settings.Title')"
+                                :title="$t('Panels.CfsPanel.Settings.Title')"
+                                v-bind="attrs"
+                                v-on="on">
+                                <v-icon>{{ mdiCog }}</v-icon>
+                            </v-btn>
+                        </template>
+                        <v-card>
+                            <v-card-title>{{ $t('Panels.CfsPanel.Settings.Title') }}</v-card-title>
+                            <v-card-text>
+                                <v-alert v-if="settingsError" dense text type="error">{{ settingsError }}</v-alert>
+                                <p v-if="!availableSettings.length" class="mb-0">
+                                    {{ $t('Panels.CfsPanel.Unavailable') }}
+                                </p>
+                                <v-switch
+                                    v-for="setting in availableSettings"
+                                    :key="setting.field + settingsRevision"
+                                    :label="$t('Panels.CfsPanel.Settings.' + setting.label)"
+                                    :input-value="box[setting.field]"
+                                    :disabled="!canChangeSettings"
+                                    class="mt-0"
+                                    hide-details
+                                    @change="setCfsSetting(setting, $event)" />
+                                <template v-if="box.data_ready && availableSettings.length">
+                                    <v-divider class="my-4" />
+                                    <ul v-if="refillGroups.length" class="cfs-refill-groups pa-0">
+                                        <li
+                                            v-for="group in refillGroups"
+                                            :key="group.material + group.color"
+                                            class="d-flex align-center py-1">
+                                            <span
+                                                class="cfs-refill-swatch rounded-circle mr-2"
+                                                :style="{ backgroundColor: group.color }"
+                                                aria-hidden="true" />
+                                            <span
+                                                class="cfs-refill-material text-body-2 font-weight-medium text-truncate mr-3"
+                                                :title="group.material">
+                                                {{ group.material }}
+                                            </span>
+                                            <span class="cfs-refill-path d-flex align-center text-body-2">
+                                                <span
+                                                    v-for="(slot, position) in group.slots"
+                                                    :key="slot"
+                                                    class="d-inline-flex align-center flex-shrink-0">
+                                                    <v-icon v-if="position > 0" small class="mx-1" aria-hidden="true">
+                                                        {{ mdiArrowRight }}
+                                                    </v-icon>
+                                                    <span>{{ slot }}</span>
+                                                </span>
+                                            </span>
+                                        </li>
+                                    </ul>
+                                    <template v-else>
+                                        <p class="text-body-2 mb-1">
+                                            {{ $t('Panels.CfsPanel.Settings.NoMatchingSpools') }}
+                                        </p>
+                                        <p class="text-caption mb-0">
+                                            {{ $t('Panels.CfsPanel.Settings.RefillMatchingHint') }}
+                                        </p>
+                                    </template>
+                                </template>
+                            </v-card-text>
+                            <v-card-actions class="justify-end">
+                                <v-btn text :disabled="pending" @click="settingsOpen = false">
+                                    {{ $t('Panels.CfsPanel.Done') }}
+                                </v-btn>
+                            </v-card-actions>
+                        </v-card>
+                    </v-dialog>
+                </div>
+                <div class="cfs-readings text-body-2 font-weight-medium">
+                    <span v-if="!visibleUnit.online">{{ $t('Panels.CfsPanel.Offline') }}</span>
+                    <template v-else>
+                        <span
+                            v-if="visibleUnit.temp_c !== null"
+                            class="d-inline-flex align-center"
+                            :aria-label="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })"
+                            :title="$t('Panels.CfsPanel.BoxTemperature', { value: visibleUnit.temp_c })">
+                            <v-icon small class="mr-1" aria-hidden="true">{{ mdiThermometer }}</v-icon>
+                            {{ visibleUnit.temp_c }} °C
+                        </span>
+                        <span
+                            v-if="visibleUnit.humidity_pct !== null"
+                            class="d-inline-flex align-center"
+                            :aria-label="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })"
+                            :title="$t('Panels.CfsPanel.BoxHumidity', { value: visibleUnit.humidity_pct })">
+                            <v-icon small class="mr-1" aria-hidden="true">{{ mdiWaterPercent }}</v-icon>
+                            {{ visibleUnit.humidity_pct }}%
+                        </span>
+                    </template>
+                </div>
             </div>
             <v-alert v-if="visibleUnit?.fault" dense text type="warning">
                 <strong>{{ visibleUnit.fault.title }}</strong>
@@ -315,92 +418,6 @@
                     </v-card-actions>
                 </v-card>
             </v-dialog>
-            <div class="d-flex flex-wrap align-center mb-2">
-                <v-btn
-                    class="mr-2"
-                    small
-                    :disabled="!canSubmit('load') || !selectedSlot?.present || selectedSlot?.index === box.loaded_slot"
-                    @click="submit('load')">
-                    {{ $t('Panels.CfsPanel.Actions.load') }}
-                </v-btn>
-                <v-btn
-                    class="mr-2"
-                    small
-                    :disabled="!canSubmit('unload') || selectedSlot?.index !== box.loaded_slot"
-                    @click="submit('unload')">
-                    {{ $t('Panels.CfsPanel.Actions.unload') }}
-                </v-btn>
-                <v-dialog
-                    v-model="settingsOpen"
-                    class="ml-auto d-flex align-center"
-                    max-width="460"
-                    scrollable
-                    :persistent="pending"
-                    @input="settingsError = ''">
-                    <template #activator="{ attrs, on }">
-                        <v-btn
-                            v-if="availableSettings.length"
-                            icon
-                            small
-                            :aria-label="$t('Panels.CfsPanel.Settings.Title')"
-                            :title="$t('Panels.CfsPanel.Settings.Title')"
-                            v-bind="attrs"
-                            v-on="on">
-                            <v-icon>{{ mdiCog }}</v-icon>
-                        </v-btn>
-                    </template>
-                    <v-card>
-                        <v-card-title>{{ $t('Panels.CfsPanel.Settings.Title') }}</v-card-title>
-                        <v-card-text>
-                            <v-alert v-if="settingsError" dense text type="error">{{ settingsError }}</v-alert>
-                            <p v-if="!availableSettings.length" class="mb-0">{{ $t('Panels.CfsPanel.Unavailable') }}</p>
-                            <v-switch
-                                v-for="setting in availableSettings"
-                                :key="setting.field + settingsRevision"
-                                :label="$t('Panels.CfsPanel.Settings.' + setting.label)"
-                                :input-value="box[setting.field]"
-                                :disabled="!canChangeSettings"
-                                class="mt-0"
-                                hide-details
-                                @change="setCfsSetting(setting, $event)" />
-                            <template v-if="box.data_ready && availableSettings.length">
-                                <v-divider class="my-4" />
-                                <h3 class="text-subtitle-2 mb-2">
-                                    {{ $t('Panels.CfsPanel.Settings.RefillSequence') }}
-                                </h3>
-                                <ul v-if="refillGroups.length" class="cfs-refill-groups pa-0">
-                                    <li
-                                        v-for="group in refillGroups"
-                                        :key="group.material + group.color"
-                                        class="d-flex align-center py-1">
-                                        <span
-                                            class="cfs-refill-swatch rounded-circle mr-2"
-                                            :style="{ backgroundColor: group.color }"
-                                            aria-hidden="true" />
-                                        <div class="text-body-2">
-                                            <div class="font-weight-medium">{{ group.material }}</div>
-                                            <div>{{ group.slots.join(' → ') }}</div>
-                                        </div>
-                                    </li>
-                                </ul>
-                                <template v-else>
-                                    <p class="text-body-2 mb-1">
-                                        {{ $t('Panels.CfsPanel.Settings.NoMatchingSpools') }}
-                                    </p>
-                                    <p class="text-caption mb-0">
-                                        {{ $t('Panels.CfsPanel.Settings.RefillMatchingHint') }}
-                                    </p>
-                                </template>
-                            </template>
-                        </v-card-text>
-                        <v-card-actions class="justify-end">
-                            <v-btn text :disabled="pending" @click="settingsOpen = false">
-                                {{ $t('Panels.CfsPanel.Done') }}
-                            </v-btn>
-                        </v-card-actions>
-                    </v-card>
-                </v-dialog>
-            </div>
         </v-card-text>
     </panel>
 </template>
@@ -408,6 +425,7 @@
 <script lang="ts">
 import {
     mdiArrowLeft,
+    mdiArrowRight,
     mdiChevronRight,
     mdiCog,
     mdiEyeOutline,
@@ -454,6 +472,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     mdiWaterPercent = mdiWaterPercent
     profile: (CfsProfile & { readOnly: boolean; values: CfsProfileValues; session: string }) | null = null
     mdiArrowLeft = mdiArrowLeft
+    mdiArrowRight = mdiArrowRight
     mdiChevronRight = mdiChevronRight
 
     profilePage: 'details' | 'material' | 'color' = 'details'
@@ -949,8 +968,40 @@ export default class CfsPanel extends Mixins(BaseMixin) {
 </script>
 
 <style scoped>
+.cfs-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.cfs-actions {
+    flex: none;
+    gap: 4px;
+}
+
+.cfs-readings {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
 .cfs-refill-groups {
     list-style: none;
+}
+
+.cfs-refill-material {
+    min-width: 3.5rem;
+    max-width: 40%;
+}
+
+.cfs-refill-path {
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
 }
 
 .cfs-refill-swatch {
