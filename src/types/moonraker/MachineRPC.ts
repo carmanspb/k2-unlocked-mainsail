@@ -6,6 +6,17 @@
  * @see https://moonraker.readthedocs.io/en/latest/external_api/machine/
  */
 export interface MachineRPC {
+    'machine.print_watch.get_state': (params: { feature: string }) => Promise<{
+        available: boolean
+        enabled: boolean
+    }>
+    'machine.print_watch.post_state': (params: { feature: string; enabled: boolean }) => Promise<{
+        available: boolean
+        enabled: boolean
+    }>
+    'machine.timelapse.get_state': () => Promise<{ enabled: boolean }>
+    'machine.timelapse.post_state': (params: { enabled: boolean }) => Promise<{ enabled: boolean }>
+
     /**
      * Get system information about the host machine.
      */
