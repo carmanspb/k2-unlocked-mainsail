@@ -34,6 +34,10 @@ interface CfsPanelInstance extends Vue {
     isRfid(index: number): boolean
     openProfile(index: number): Promise<void>
     saveProfile(): Promise<void>
+    availableSettings: { field: keyof CfsPrinterStatus }[]
+    settingsError: string
+    refillGroups: { material: string; color: string; slots: string[] }[]
+    setCfsSetting(setting: { field: keyof CfsPrinterStatus }, enabled: boolean): Promise<void>
     isLoaded(index: number): boolean
 }
 
@@ -50,6 +54,9 @@ function fixture() {
     })
     const box: CfsPrinterStatus = {
         data_ready: true,
+        driver_ready: true,
+        runout_swap_enabled: false,
+        rfid_insert_reading_enabled: true,
         loaded_slot: null,
         boxes: Array.from({ length: 4 }, (_, unit) => ({
             address: unit + 1,
@@ -100,6 +107,60 @@ function fixture() {
 }
 
 describe('K2 CFS dashboard', () => {
+    it('shows refills in slot order for matching material and color on online CFS units', () => {
+        const { panel, box } = fixture()
+        for (const slot of box.slots) slot.present = false
+        box.boxes[2].online = false
+
+        const spools: [number, string, string][] = [
+            [0, 'PETG', '#AABBCC'],
+            [1, 'PETG', 'invalid'],
+            [2, 'PLA', 'AABBCC'],
+            [3, 'PETG', '112233'],
+            [4, 'petg', 'aabbcc'],
+            [6, 'PETG', '112233'],
+            [8, 'PETG', 'AABBCC'],
+            [16, 'PETG', 'AABBCC'],
+        ]
+        for (const [index, material, color] of spools) {
+            Object.assign(box.slots[index], { present: true, material, color })
+        }
+        box.boxes.reverse()
+
+        expect(panel.refillGroups).toEqual([
+            { material: 'PETG', color: '#AABBCC', slots: ['1A', '2A'] },
+            { material: 'PETG', color: '#112233', slots: ['1D', '2C'] },
+        ])
+        panel.$destroy()
+    })
+
+    it('changes supported CFS settings using printer status and reports rejected writes', async () => {
+        const { panel, api, box, request } = fixture()
+        const [refill, insertion] = panel.availableSettings
+        expect(panel.availableSettings.map((setting) => setting.field)).toEqual([
+            'runout_swap_enabled',
+            'rfid_insert_reading_enabled',
+        ])
+
+        api.active_request_id = 'test:1'
+        await panel.setCfsSetting(refill, true)
+        expect(request).not.toHaveBeenCalled()
+
+        api.active_request_id = null
+        await panel.setCfsSetting(refill, true)
+        expect(request).toHaveBeenLastCalledWith('printer.gcode.script', { script: '_BOX_SET_RUNOUT_SWAP ENABLE=1' })
+        expect(box.runout_swap_enabled).toBe(false)
+
+        request.mockRejectedValueOnce(new Error('Printer rejected the change'))
+        await panel.setCfsSetting(insertion, false)
+        expect(request).toHaveBeenLastCalledWith('printer.gcode.script', {
+            script: '_BOX_SET_RFID_INSERT_READING ENABLE=0',
+        })
+        expect(panel.settingsError).toContain('Settings.SaveFailed')
+        expect(box.rfid_insert_reading_enabled).toBe(true)
+        panel.$destroy()
+    })
+
     it('falls back to generic materials and saves supported presets on the external spool', async () => {
         const { panel, printer, api, request } = fixture()
         expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['ABS', 'ASA', 'PETG', 'PLA'])
@@ -395,6 +456,29 @@ describe('K2 CFS dashboard', () => {
 
         panel.select(16)
         expect(panel.selectedIndex).toBe(16)
+        panel.$destroy()
+    })
+
+    it('routes Load and Unload to the selected physical slot across CFS units', async () => {
+        const { panel, box, request } = fixture()
+        box.loaded_slot = 15
+        panel.select(15)
+        panel.selectUnit(2)
+        await panel.submit('unload')
+        expect(request).not.toHaveBeenCalled()
+
+        panel.select(5)
+        await panel.submit('load')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'load', slot: 5 }),
+        })
+
+        panel.selectUnit(4)
+        panel.select(15)
+        await panel.submit('unload')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'unload', slot: 15 }),
+        })
         panel.$destroy()
     })
 
