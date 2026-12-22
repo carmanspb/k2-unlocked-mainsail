@@ -116,6 +116,15 @@
             "KlipperFirmwareRestart": "Firmware Restart",
             "KlipperRestart": "Restart",
             "PowerDevices": "Power Devices",
+            "PrintControls": {
+                "BedDebris": "Bed debris detection",
+                "FailedPrint": "Failed print detection",
+                "NoExtrusion": "No-extrusion detection",
+                "SaveFailed": "Could not save setting",
+                "Timelapse": "Timelapse recording",
+                "Title": "Print controls",
+                "Unavailable": "Unavailable"
+            },
             "Reboot": "Reboot",
             "Restart": "Restart",
             "ServiceControl": "Service Control",
