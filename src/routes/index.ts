@@ -115,7 +115,7 @@ const routes: AppRoute[] = [
         component: Timelapse,
         alwaysShow: true,
         showInNavi: true,
-        moonrakerComponent: 'timelapse',
+        registeredDirectory: 'timelapse',
         position: 80,
     },
     {
