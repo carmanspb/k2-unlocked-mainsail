@@ -330,6 +330,42 @@
                     @click="submit('unload')">
                     {{ $t('Panels.CfsPanel.Actions.unload') }}
                 </v-btn>
+                <v-dialog v-model="settingsOpen" max-width="420" :persistent="pending" @input="settingsError = ''">
+                    <template #activator="{ attrs, on }">
+                        <v-btn
+                            v-if="availableSettings.length"
+                            class="ml-auto mb-2"
+                            icon
+                            small
+                            :aria-label="$t('Panels.CfsPanel.Settings.Title')"
+                            :title="$t('Panels.CfsPanel.Settings.Title')"
+                            v-bind="attrs"
+                            v-on="on">
+                            <v-icon>{{ mdiCog }}</v-icon>
+                        </v-btn>
+                    </template>
+                    <v-card>
+                        <v-card-title>{{ $t('Panels.CfsPanel.Settings.Title') }}</v-card-title>
+                        <v-card-text>
+                            <v-alert v-if="settingsError" dense text type="error">{{ settingsError }}</v-alert>
+                            <p v-if="!availableSettings.length" class="mb-0">{{ $t('Panels.CfsPanel.Unavailable') }}</p>
+                            <v-switch
+                                v-for="setting in availableSettings"
+                                :key="setting.field + settingsRevision"
+                                :label="$t('Panels.CfsPanel.Settings.' + setting.label)"
+                                :input-value="box[setting.field]"
+                                :disabled="!canChangeSettings"
+                                class="mt-0"
+                                hide-details
+                                @change="setCfsSetting(setting, $event)" />
+                        </v-card-text>
+                        <v-card-actions class="justify-end">
+                            <v-btn text :disabled="pending" @click="settingsOpen = false">
+                                {{ $t('Panels.CfsPanel.Done') }}
+                            </v-btn>
+                        </v-card-actions>
+                    </v-card>
+                </v-dialog>
             </div>
         </v-card-text>
     </panel>
@@ -339,6 +375,7 @@
 import {
     mdiArrowLeft,
     mdiChevronRight,
+    mdiCog,
     mdiEyeOutline,
     mdiMulticast,
     mdiPencil,
@@ -362,10 +399,19 @@ import type {
     CfsMaterialPreset,
 } from './protocol'
 
+const cfsSettings = [
+    { field: 'runout_swap_enabled', label: 'AutoRefill', command: '_BOX_SET_RUNOUT_SWAP' },
+    { field: 'rfid_insert_reading_enabled', label: 'ReadOnInsertion', command: '_BOX_SET_RFID_INSERT_READING' },
+    { field: 'rfid_startup_reading_enabled', label: 'ReadAtStartup', command: '_BOX_SET_RFID_STARTUP_READING' },
+] as const
+
+type CfsSetting = (typeof cfsSettings)[number]
+
 @Component
 export default class CfsPanel extends Mixins(BaseMixin) {
     slotLetters = ['A', 'B', 'C', 'D']
     mdiMulticast = mdiMulticast
+    mdiCog = mdiCog
     mdiEyeOutline = mdiEyeOutline
     mdiPencil = mdiPencil
     mdiPrinter3dNozzle = mdiPrinter3dNozzle
@@ -403,6 +449,9 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     selection: { index: number | null; topology: string } | null = null
     unitAddress: number | null = null
     pending = false
+    settingsOpen = false
+    settingsError = ''
+    settingsRevision = 0
     lastOperation: CfsOperation | null = null
     error = ''
     dismissedOperationId: string | null = null
@@ -563,6 +612,41 @@ export default class CfsPanel extends Mixins(BaseMixin) {
         if (!slot?.present) return this.$t('Panels.CfsPanel.Empty')
 
         return slot.material || slot.name || this.$t('Panels.CfsPanel.Filament')
+    }
+
+    get availableSettings() {
+        if (!this.box.driver_ready || !this.box.boxes.some((unit) => unit.online)) return []
+        return cfsSettings.filter((setting) => typeof this.box[setting.field] === 'boolean')
+    }
+
+    get canChangeSettings() {
+        return (
+            this.klipperReadyForGui &&
+            !this.printerIsPrinting &&
+            !this.pending &&
+            this.api.backend_ready &&
+            !this.api.active_request_id &&
+            this.box.operation?.state !== 'running'
+        )
+    }
+
+    async setCfsSetting(setting: CfsSetting, enabled: boolean) {
+        if (!this.canChangeSettings || !this.availableSettings.includes(setting)) {
+            this.settingsRevision++
+            return
+        }
+
+        this.pending = true
+        this.settingsError = ''
+        try {
+            const script = `${setting.command} ENABLE=${enabled ? 1 : 0}`
+            await this.$socket.request('printer.gcode.script', { script })
+        } catch {
+            this.settingsError = String(this.$t('Panels.CfsPanel.Settings.SaveFailed'))
+            this.settingsRevision++
+        } finally {
+            this.pending = false
+        }
     }
 
     canSubmit(action: CfsAction, slot = this.selectedSlot) {

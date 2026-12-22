@@ -742,6 +742,13 @@
             "RetryMetadata": "Retry",
             "RfidCancelPending": "Cancellation requested. Waiting for the CFS reader to finish.",
             "Save": "Save",
+            "Settings": {
+                "AutoRefill": "Auto refill",
+                "ReadAtStartup": "Read RFID at startup",
+                "ReadOnInsertion": "Read RFID on insertion",
+                "SaveFailed": "Could not save the CFS setting.",
+                "Title": "CFS settings"
+            },
             "Slot": "Slot {slot}",
             "StartPrint": "Start print",
             "StartWithoutCfs": "Start without CFS",

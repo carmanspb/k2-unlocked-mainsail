@@ -19,6 +19,10 @@ export interface CfsBox {
 }
 
 export interface CfsPrinterStatus {
+    driver_ready?: boolean
+    runout_swap_enabled?: boolean
+    rfid_insert_reading_enabled?: boolean
+    rfid_startup_reading_enabled?: boolean
     data_ready: boolean
     print_mapping_version?: number
     filament_detected?: boolean | null
