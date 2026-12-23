@@ -1178,7 +1178,9 @@
             "FPS": "FPS",
             "Headline": "Webcam",
             "NoWebcam": "No webcam available. Add a webcam under \"Interface Settings\" -> \"Webcams\".",
-            "UnknownWebcamService": "Unknown Webcam Service"
+            "Retry": "Retry",
+            "UnknownWebcamService": "Unknown Webcam Service",
+            "ViewerLimitReached": "Camera viewer limit reached — {used}/{limit} slots occupied. Close another camera stream, then retry."
         },
         "ZoffsetPanel": {
             "Clear": "Clear",
