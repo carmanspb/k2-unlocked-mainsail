@@ -396,6 +396,28 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('keeps an RFID-identified external profile editable unless the current print uses it', async () => {
+        const { panel, box, request } = fixture()
+        box.slots[16].rfid_identified = true
+        request.mockResolvedValue({
+            ok: true,
+            slot: 'external',
+            topology: 'connected-boxes',
+            revision: 'profile-1',
+            profile: { material: 'PLA', color: '#9E007E', brand: 'Creality', name: 'Hyper PLA' },
+        })
+        Vue.set(box, 'print_locked_slots', [16])
+        await panel.openProfile(16)
+        expect(panel.profileReadOnly).toBe(true)
+        await panel.saveProfile()
+        expect(request).toHaveBeenCalledTimes(1)
+        Vue.set(box, 'print_locked_slots', [15])
+        expect(panel.profileReadOnly).toBe(false)
+        await panel.saveProfile()
+        expect(request).toHaveBeenCalledTimes(2)
+        panel.$destroy()
+    })
+
     it('opens each newly loaded spool on the details page after dismissing a picker', async () => {
         const { panel, box, request } = fixture()
         request.mockResolvedValue({
