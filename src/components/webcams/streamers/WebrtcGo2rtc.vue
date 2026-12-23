@@ -12,7 +12,10 @@
         <v-row v-if="status !== 'connected'">
             <v-col class="_webcam_webrtc_output text-center d-flex flex-column justify-center align-center">
                 <v-progress-circular v-if="status === 'connecting'" indeterminate color="primary" class="mb-3" />
-                <span class="mt-3">{{ status }}</span>
+                <span class="mt-3" role="status">{{ viewerLimitMessage || status }}</span>
+                <v-btn v-if="viewerLimitMessage" class="mt-3" color="primary" @click.stop="retry">
+                    {{ $t('Panels.WebcamPanel.Retry') }}
+                </v-btn>
             </v-col>
         </v-row>
     </div>
@@ -32,6 +35,7 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
     restartTimeout: ReturnType<typeof setTimeout> | null = null
     status: string = 'connecting'
     aspectRatio: number | null = null
+    viewerLimitMessage = ''
 
     @Prop({ required: true }) readonly camSettings!: GuiWebcamStateWebcam
     @Prop({ default: null }) readonly printerUrl!: string | null
@@ -106,6 +110,7 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
     // stop and restart the video if the url changes
     @Watch('url')
     changedUrl() {
+        this.viewerLimitMessage = ''
         this.terminate()
         this.start()
     }
@@ -145,11 +150,14 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
     // adapted from https://github.com/AlexxIT/go2rtc/blob/master/www/webrtc.html
 
     start() {
+        if (this.viewerLimitMessage) return
+
         if (!this.video) {
             this.scheduleRestart()
             return
         }
 
+        this.terminate()
         this.log('connecting to ' + this.url)
         this.status = 'connecting'
 
@@ -165,27 +173,38 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
         })
         this.video.srcObject = new MediaStream(localTracks)
 
-        this.ws = new WebSocket(this.url)
-        this.ws.addEventListener('open', () => this.onWebSocketOpen())
-        this.ws.addEventListener('message', (ev) => this.onWebSocketMessage(ev))
-        this.ws.addEventListener('close', (ev) => this.onWebSocketClose(ev))
+        const ws = (this.ws = new WebSocket(this.url))
+        ws.addEventListener('open', () => {
+            if (this.ws === ws) this.onWebSocketOpen()
+        })
+        ws.addEventListener('message', (ev) => {
+            if (this.ws === ws) this.onWebSocketMessage(ev)
+        })
+        ws.addEventListener('close', (ev) => {
+            if (this.ws === ws) this.onWebSocketClose(ev)
+        })
     }
 
-    onWebSocketOpen() {
+    async onWebSocketOpen() {
         this.log('open')
+        const pc = this.pc
+        const ws = this.ws
+        if (!pc || !ws) return
 
         if (this.restartTimeout !== null) {
             clearTimeout(this.restartTimeout)
             this.restartTimeout = null
         }
 
-        this.pc?.addEventListener('icecandidate', (ev) => {
-            if (!ev.candidate) return
+        pc.addEventListener('icecandidate', (ev) => {
+            if (!ev.candidate || ws.readyState !== WebSocket.OPEN) return
             const msg = { type: 'webrtc/candidate', value: ev.candidate.candidate }
-            this.ws?.send(JSON.stringify(msg))
+            ws.send(JSON.stringify(msg))
         })
 
-        this.pc?.addEventListener('connectionstatechange', () => {
+        pc.addEventListener('connectionstatechange', () => {
+            if (this.viewerLimitMessage || this.pc !== pc) return
+
             this.status = (this.pc?.connectionState ?? '').toString()
             this.log('connection state changed', this.status)
 
@@ -194,19 +213,26 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
             }
         })
 
-        this.pc
-            ?.createOffer()
-            .then((offer) => this.pc?.setLocalDescription(offer))
-            .then(() => {
-                const msg = { type: 'webrtc/offer', value: this.pc?.localDescription?.sdp }
-                this.ws?.send(JSON.stringify(msg))
-            })
+        try {
+            const offer = await pc.createOffer()
+            if (this.pc !== pc || this.viewerLimitMessage) return
+            await pc.setLocalDescription(offer)
+            if (this.pc !== pc || ws.readyState !== WebSocket.OPEN) return
+            ws.send(JSON.stringify({ type: 'webrtc/offer', value: offer.sdp }))
+        } catch (error) {
+            if (this.pc === pc && !this.viewerLimitMessage) {
+                this.log('failed to create offer', error)
+                this.scheduleRestart()
+            }
+        }
     }
 
     onWebSocketMessage(ev: MessageEvent) {
         const msg = JSON.parse(ev.data)
 
-        if (msg.type === 'webrtc/candidate') {
+        if (msg.type === 'error' && typeof msg.value === 'string') {
+            this.handleViewerLimit(msg.value)
+        } else if (msg.type === 'webrtc/candidate') {
             this.pc?.addIceCandidate({ candidate: msg.value, sdpMid: '0' })
         } else if (msg.type === 'webrtc/answer') {
             this.pc?.setRemoteDescription({ type: 'answer', sdp: msg.value })
@@ -214,14 +240,39 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
     }
 
     onWebSocketClose(ev: CloseEvent) {
+        if (this.viewerLimitMessage) return
+
         this.log('close')
         this.status = 'disconnected'
 
         if (!ev.wasClean) this.scheduleRestart()
     }
 
+    handleViewerLimit(message: string) {
+        const match = message.match(/^Camera viewer limit reached: (\d+) of (\d+) slots in use\./)
+        if (!match) return
+
+        this.viewerLimitMessage = this.$t('Panels.WebcamPanel.ViewerLimitReached', {
+            used: match[1],
+            limit: match[2],
+        }).toString()
+        this.status = 'error'
+        this.terminate()
+    }
+
+    retry() {
+        this.viewerLimitMessage = ''
+        this.terminate()
+        this.start()
+    }
+
     terminate() {
         this.log('terminating')
+
+        if (this.restartTimeout !== null) {
+            clearTimeout(this.restartTimeout)
+            this.restartTimeout = null
+        }
 
         if (this.pc !== null) {
             this.pc.close()
@@ -235,6 +286,8 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
     }
 
     scheduleRestart() {
+        if (this.viewerLimitMessage) return
+
         if (this.restartTimeout !== null) return
 
         this.terminate()
