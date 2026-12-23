@@ -19,6 +19,7 @@ interface CfsPanelInstance extends Vue {
     profileTemperature: number | null | undefined
     profilePage: 'details' | 'material' | 'color'
     profile: { readOnly: boolean } | null
+    profileReadOnly: boolean
     selectedIndex: number | null
     operation: CfsOperation | null
     readingRfid: boolean
