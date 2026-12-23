@@ -7,6 +7,7 @@ export interface CfsSlot {
     name: string
     external: boolean
     rfid_percent?: number | null
+    rfid_identified?: boolean
 }
 
 export interface CfsBox {
@@ -25,6 +26,7 @@ export interface CfsPrinterStatus {
     rfid_startup_reading_enabled?: boolean
     data_ready: boolean
     print_mapping_version?: number
+    print_locked_slots?: number[] | null
     filament_detected?: boolean | null
     loaded_slot: number | null
     boxes: CfsBox[]

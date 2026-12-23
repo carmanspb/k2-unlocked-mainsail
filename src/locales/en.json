@@ -750,6 +750,7 @@
             "Reset": "Reset",
             "RetryMetadata": "Retry",
             "RfidCancelPending": "Cancellation requested. Waiting for the CFS reader to finish.",
+            "RfidIdentified": "Identified by RFID",
             "Save": "Save",
             "Settings": {
                 "AutoRefill": "Auto refill",
@@ -775,6 +776,7 @@
             "Unavailable": "Unavailable",
             "UnknownMaterial": "Material not specified",
             "ViewRfid": "View RFID filament",
+            "ViewSpoolDetails": "View spool details",
             "Waiting": "Waiting for live CFS status."
         },
         "ExtruderControlPanel": {
