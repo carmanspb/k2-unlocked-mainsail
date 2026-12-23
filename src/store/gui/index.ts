@@ -68,7 +68,7 @@ export const getDefaultState = (): GuiState => {
                 mobile: ['cfs-panel'],
                 tablet: [],
                 desktop: [],
-                widescreen: [],
+                widescreen: ['machine-settings-panel', 'extruder-control-panel'],
             },
             mobileLayout: [
                 { name: 'webcam', visible: true },
@@ -114,13 +114,13 @@ export const getDefaultState = (): GuiState => {
             widescreenLayout2: [
                 { name: 'temperature', visible: true },
                 { name: 'extruder-control', visible: true },
-                { name: 'macros', visible: true },
+                { name: 'miniconsole', visible: true },
             ],
             widescreenLayout3: [
                 { name: 'webcam', visible: true },
                 { name: 'machine-settings', visible: true },
                 { name: 'toolhead-control', visible: true },
-                { name: 'miniconsole', visible: false },
+                { name: 'macros', visible: true },
             ],
         },
         editor: {

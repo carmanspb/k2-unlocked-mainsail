@@ -22,4 +22,26 @@ describe('K2 dashboard defaults', () => {
         expect(widescreen.slice(0, 2)).toEqual(['cfs', 'miscellaneous'])
         expect(new Set(widescreen).size).toBe(widescreen.length)
     })
+
+    it('shows the console below temperatures and extruder controls in the widescreen center column', () => {
+        const dashboard = getDefaultState().dashboard
+
+        expect(dashboard.widescreenLayout2).toEqual([
+            { name: 'temperature', visible: true },
+            { name: 'extruder-control', visible: true },
+            { name: 'miniconsole', visible: true },
+        ])
+    })
+
+    it('shows macros below toolhead controls in the widescreen right column', () => {
+        const dashboard = getDefaultState().dashboard
+
+        expect(dashboard.widescreenLayout3).toEqual([
+            { name: 'webcam', visible: true },
+            { name: 'machine-settings', visible: true },
+            { name: 'toolhead-control', visible: true },
+            { name: 'macros', visible: true },
+        ])
+        expect(dashboard.nonExpandPanels.widescreen).toEqual(['machine-settings-panel', 'extruder-control-panel'])
+    })
 })
