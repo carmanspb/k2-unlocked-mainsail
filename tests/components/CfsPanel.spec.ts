@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mdiPencil } from '@mdi/js'
 import Vue, { type VNode } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
@@ -28,6 +29,7 @@ interface CfsPanelInstance extends Vue {
     spoolActivity(index: number): string | undefined
     error: string
     visibleUnit: CfsBox | undefined
+    slotFill(index: number, online: boolean): string
     slotColor(index: number, online: boolean): string | undefined
     selectUnit(address: number): void
     select(index: number): void
@@ -40,6 +42,10 @@ interface CfsPanelInstance extends Vue {
     refillGroups: { material: string; color: string; slots: string[] }[]
     setCfsSetting(setting: { field: keyof CfsPrinterStatus }, enabled: boolean): Promise<void>
     isLoaded(index: number): boolean
+}
+
+function descendants(node: VNode): VNode[] {
+    return [node, ...(node.componentOptions?.children ?? node.children ?? []).flatMap(descendants)]
 }
 
 function fixture() {
@@ -108,6 +114,56 @@ function fixture() {
 }
 
 describe('K2 CFS dashboard', () => {
+    it('shrinks the colored winding with remaining filament and handles unknown or stale readings', () => {
+        const { panel, box } = fixture()
+        const slot = box.slots[15]
+        for (const [percent, fill] of [
+            [0, '35%'],
+            [50, '50%'],
+            [100, '65%'],
+            [-10, '35%'],
+            [150, '65%'],
+            [null, '65%'],
+            [undefined, '65%'],
+            [NaN, '65%'],
+        ] as const) {
+            slot.rfid_percent = percent
+            expect(panel.slotFill(15, true)).toBe(fill)
+        }
+        slot.rfid_percent = 0
+        expect(panel.slotFill(15, false)).toBe('65%')
+        box.data_ready = false
+        expect(panel.slotFill(15, true)).toBe('65%')
+        box.data_ready = true
+        slot.present = false
+        expect(panel.slotFill(15, true)).toBe('65%')
+        panel.$destroy()
+    })
+
+    it('renders RFID beside the material type and keeps pencil buttons below all spools', () => {
+        const { panel, box } = fixture()
+        panel.selectUnit(4)
+        Object.assign(box.slots[15], { material: 'PLA', name: 'Hyper PLA', rfid_percent: 0 })
+        Object.assign(box.slots[16], { material: 'PLA', name: 'Hyper PLA', rfid_identified: true })
+        const nodes = descendants(panel._render())
+        const materials = nodes.filter((node) => node.data?.staticClass === 'cfs-material')
+        expect(materials).toHaveLength(5)
+        const identified = materials.filter((node) =>
+            descendants(node).some((child) => /cfs-?rfid-?icon/i.test(child.componentOptions?.tag ?? child.tag ?? ''))
+        )
+        expect(identified).toHaveLength(2)
+        for (const node of identified) {
+            expect(
+                descendants(node)
+                    .map((child) => child.text ?? '')
+                    .join('')
+                    .trim()
+            ).toBe('PLA')
+        }
+        expect(nodes.filter((node) => node.text?.trim() === mdiPencil)).toHaveLength(5)
+        panel.$destroy()
+    })
+
     it('shows refills in slot order for matching material and color on online CFS units', () => {
         const { panel, box } = fixture()
         for (const slot of box.slots) slot.present = false
