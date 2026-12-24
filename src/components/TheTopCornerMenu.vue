@@ -41,6 +41,10 @@
                         :service="service"
                         @close-menu="showMenu = false" />
                 </template>
+                <k2-printer-controls
+                    :open="showMenu"
+                    :print-watch-installed="services.includes('k2-print-watch')"
+                    :uses-open-rc="usesOpenRC" />
                 <template v-if="powerDevices.length">
                     <v-divider class="mt-0"></v-divider>
                     <v-subheader class="pt-2" style="height: auto">
@@ -104,6 +108,7 @@ import Panel from '@/components/ui/Panel.vue'
 import { mdiCloseThick, mdiPowerStandby, mdiRestart, mdiPower, mdiToggleSwitch, mdiToggleSwitchOff } from '@mdi/js'
 import TopCornerMenuService from '@/components/ui/TopCornerMenuService.vue'
 import ConfirmationDialog from '@/components/dialogs/ConfirmationDialog.vue'
+import K2PrinterControls from '@/components/ui/K2PrinterControls.vue'
 import ServiceMixins from '@/components/mixins/services'
 import { WebSocketClosedError } from '@/plugins/jsonRpcSocket'
 
@@ -123,7 +128,7 @@ interface dialogConfirmation {
 }
 
 @Component({
-    components: { ConfirmationDialog, TopCornerMenuService, Panel },
+    components: { ConfirmationDialog, K2PrinterControls, TopCornerMenuService, Panel },
 })
 export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
     mdiCloseThick = mdiCloseThick
@@ -172,6 +177,10 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
         }
 
         return services.sort()
+    }
+
+    get usesOpenRC(): boolean {
+        return this.$store.state.server.system_info?.provider === 'openrc'
     }
 
     get powerDevices(): PowerDevice[] {
@@ -260,6 +269,15 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
         }
     }
 
+    showHostActionError(error: unknown, fallbackKey: string) {
+        const message = (error as { message?: unknown } | null)?.message
+        const text = typeof message === 'string' && message.trim() ? message : this.$t(fallbackKey).toString()
+        // Toasts render HTML, so display backend errors as literal text.
+        const content = document.createElement('span')
+        content.textContent = text
+        this.$toast.error(content.innerHTML, { duration: 0 })
+    }
+
     async hostReboot() {
         this.showMenu = false
 
@@ -270,6 +288,7 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
             if (e instanceof WebSocketClosedError) return
 
             window.console.error('[TheTopCornerMenu] Failed to reboot the host', e)
+            this.showHostActionError(e, 'App.TopCornerMenu.HostRebootFailed')
         }
     }
 
@@ -283,6 +302,7 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
             if (e instanceof WebSocketClosedError) return
 
             window.console.error('[TheTopCornerMenu] Failed to shut down the host', e)
+            this.showHostActionError(e, 'App.TopCornerMenu.HostShutdownFailed')
         }
     }
 }

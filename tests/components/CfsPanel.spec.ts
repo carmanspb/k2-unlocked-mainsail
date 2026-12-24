@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mdiPencil } from '@mdi/js'
 import Vue, { type VNode } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
@@ -19,10 +20,16 @@ interface CfsPanelInstance extends Vue {
     profileTemperature: number | null | undefined
     profilePage: 'details' | 'material' | 'color'
     profile: { readOnly: boolean } | null
+    profileReadOnly: boolean
     selectedIndex: number | null
     operation: CfsOperation | null
+    readingRfid: boolean
+    operationSlotIndex: number | null
+    operationSlotLabel: string
+    spoolActivity(index: number): string | undefined
     error: string
     visibleUnit: CfsBox | undefined
+    slotFill(index: number, online: boolean): string
     slotColor(index: number, online: boolean): string | undefined
     selectUnit(address: number): void
     select(index: number): void
@@ -30,7 +37,15 @@ interface CfsPanelInstance extends Vue {
     isRfid(index: number): boolean
     openProfile(index: number): Promise<void>
     saveProfile(): Promise<void>
+    availableSettings: { field: keyof CfsPrinterStatus }[]
+    settingsError: string
+    refillGroups: { material: string; color: string; slots: string[] }[]
+    setCfsSetting(setting: { field: keyof CfsPrinterStatus }, enabled: boolean): Promise<void>
     isLoaded(index: number): boolean
+}
+
+function descendants(node: VNode): VNode[] {
+    return [node, ...(node.componentOptions?.children ?? node.children ?? []).flatMap(descendants)]
 }
 
 function fixture() {
@@ -46,6 +61,9 @@ function fixture() {
     })
     const box: CfsPrinterStatus = {
         data_ready: true,
+        driver_ready: true,
+        runout_swap_enabled: false,
+        rfid_insert_reading_enabled: true,
         loaded_slot: null,
         boxes: Array.from({ length: 4 }, (_, unit) => ({
             address: unit + 1,
@@ -88,7 +106,7 @@ function fixture() {
                     },
                 },
                 $socket: { request },
-                $t: (key: string) => key,
+                $t: (key: string, values?: { slot: string }) => values?.slot ?? key,
             })
         },
     })
@@ -96,6 +114,110 @@ function fixture() {
 }
 
 describe('K2 CFS dashboard', () => {
+    it('shrinks the colored winding with remaining filament and handles unknown or stale readings', () => {
+        const { panel, box } = fixture()
+        const slot = box.slots[15]
+        for (const [percent, fill] of [
+            [0, '35%'],
+            [50, '50%'],
+            [100, '65%'],
+            [-10, '35%'],
+            [150, '65%'],
+            [null, '65%'],
+            [undefined, '65%'],
+            [NaN, '65%'],
+        ] as const) {
+            slot.rfid_percent = percent
+            expect(panel.slotFill(15, true)).toBe(fill)
+        }
+        slot.rfid_percent = 0
+        expect(panel.slotFill(15, false)).toBe('65%')
+        box.data_ready = false
+        expect(panel.slotFill(15, true)).toBe('65%')
+        box.data_ready = true
+        slot.present = false
+        expect(panel.slotFill(15, true)).toBe('65%')
+        panel.$destroy()
+    })
+
+    it('renders RFID beside the material type and keeps pencil buttons below all spools', () => {
+        const { panel, box } = fixture()
+        panel.selectUnit(4)
+        Object.assign(box.slots[15], { material: 'PLA', name: 'Hyper PLA', rfid_percent: 0 })
+        Object.assign(box.slots[16], { material: 'PLA', name: 'Hyper PLA', rfid_identified: true })
+        const nodes = descendants(panel._render())
+        const materials = nodes.filter((node) => node.data?.staticClass === 'cfs-material')
+        expect(materials).toHaveLength(5)
+        const identified = materials.filter((node) =>
+            descendants(node).some((child) => /cfs-?rfid-?icon/i.test(child.componentOptions?.tag ?? child.tag ?? ''))
+        )
+        expect(identified).toHaveLength(2)
+        for (const node of identified) {
+            expect(
+                descendants(node)
+                    .map((child) => child.text ?? '')
+                    .join('')
+                    .trim()
+            ).toBe('PLA')
+        }
+        expect(nodes.filter((node) => node.text?.trim() === mdiPencil)).toHaveLength(5)
+        panel.$destroy()
+    })
+
+    it('shows refills in slot order for matching material and color on online CFS units', () => {
+        const { panel, box } = fixture()
+        for (const slot of box.slots) slot.present = false
+        box.boxes[2].online = false
+
+        const spools: [number, string, string][] = [
+            [0, 'PETG', '#AABBCC'],
+            [1, 'PETG', 'invalid'],
+            [2, 'PLA', 'AABBCC'],
+            [3, 'PETG', '112233'],
+            [4, 'petg', 'aabbcc'],
+            [6, 'PETG', '112233'],
+            [8, 'PETG', 'AABBCC'],
+            [16, 'PETG', 'AABBCC'],
+        ]
+        for (const [index, material, color] of spools) {
+            Object.assign(box.slots[index], { present: true, material, color })
+        }
+        box.boxes.reverse()
+
+        expect(panel.refillGroups).toEqual([
+            { material: 'PETG', color: '#AABBCC', slots: ['1A', '2A'] },
+            { material: 'PETG', color: '#112233', slots: ['1D', '2C'] },
+        ])
+        panel.$destroy()
+    })
+
+    it('changes supported CFS settings using printer status and reports rejected writes', async () => {
+        const { panel, api, box, request } = fixture()
+        const [refill, insertion] = panel.availableSettings
+        expect(panel.availableSettings.map((setting) => setting.field)).toEqual([
+            'runout_swap_enabled',
+            'rfid_insert_reading_enabled',
+        ])
+
+        api.active_request_id = 'test:1'
+        await panel.setCfsSetting(refill, true)
+        expect(request).not.toHaveBeenCalled()
+
+        api.active_request_id = null
+        await panel.setCfsSetting(refill, true)
+        expect(request).toHaveBeenLastCalledWith('printer.gcode.script', { script: '_BOX_SET_RUNOUT_SWAP ENABLE=1' })
+        expect(box.runout_swap_enabled).toBe(false)
+
+        request.mockRejectedValueOnce(new Error('Printer rejected the change'))
+        await panel.setCfsSetting(insertion, false)
+        expect(request).toHaveBeenLastCalledWith('printer.gcode.script', {
+            script: '_BOX_SET_RFID_INSERT_READING ENABLE=0',
+        })
+        expect(panel.settingsError).toContain('Settings.SaveFailed')
+        expect(box.rfid_insert_reading_enabled).toBe(true)
+        panel.$destroy()
+    })
+
     it('falls back to generic materials and saves supported presets on the external spool', async () => {
         const { panel, printer, api, request } = fixture()
         expect(panel.filteredMaterials.map((preset) => preset.name)).toEqual(['ABS', 'ASA', 'PETG', 'PLA'])
@@ -162,6 +284,118 @@ describe('K2 CFS dashboard', () => {
         expect(render().isComment).toBe(true)
         socket.isConnected = true
         expect(render().isComment).toBe(false)
+        panel.$destroy()
+    })
+
+    it('tracks the RFID request slot independently of the selection and scan phase', () => {
+        const { panel, api } = fixture()
+        panel.selectUnit(1)
+        panel.select(0)
+        api.active_request_id = 'test:1'
+        api.results.push({
+            request_id: 'test:1',
+            request: { operation: 'rfid_refresh', slot: 15, topology: api.topology },
+            state: 'accepted',
+            terminal: false,
+            cancel_requested: false,
+            uncertain: false,
+            progress: null,
+            error: null,
+        })
+        const operation = api.results[0]
+        expect(panel.operationSlotLabel).toBe('4D')
+        expect(panel.readingRfid).toBe(false)
+        operation.state = 'running'
+        expect(panel.readingRfid).toBe(true)
+        expect(panel.operationSlotIndex).toBe(15)
+        expect(panel.selectedIndex).toBe(0)
+        operation.cancel_requested = true
+        expect(panel.readingRfid).toBe(true)
+        operation.state = 'resolving_metadata'
+        expect(panel.readingRfid).toBe(false)
+        expect(panel.operationSlotLabel).toBe('4D')
+        api.topology = 'updated'
+        expect(panel.operationSlotIndex).toBeNull()
+        panel.$destroy()
+    })
+
+    it('animates simultaneous startup reads and a later insertion without a request', () => {
+        const { panel, box } = fixture()
+        box.data_ready = false
+        box.slots[0].rfid_reading = true
+        box.slots[1].rfid_reading = true
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(1)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(2)).toBeUndefined()
+        box.data_ready = true
+        box.slots[0].rfid_reading = false
+        box.slots[1].rfid_reading = false
+        box.slots[15].rfid_reading = true
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.slots[15].rfid_reading = false
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        panel.$destroy()
+    })
+
+    it('follows the driver during a tool change without an API request', () => {
+        const { panel, box } = fixture()
+        box.operation = {
+            state: 'running',
+            message: null,
+            source: 0,
+            target: 15,
+            steps: [{ name: 'unload', state: 'active' }],
+        }
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-retracting')
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        box.operation.steps = [{ name: 'load', state: 'active' }]
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.operation.steps = [{ name: 'purge', state: 'active' }]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.operation.state = 'failed'
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        box.operation.state = 'running'
+        box.operation.target = null
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        panel.$destroy()
+    })
+
+    it('animates the spool that is feeding or retracting during a filament change', () => {
+        const { panel, api } = fixture()
+        api.active_request_id = 'test:1'
+        api.results.push({
+            request_id: 'test:1',
+            request: { operation: 'load', slot: 15, topology: api.topology },
+            state: 'running',
+            terminal: false,
+            cancel_requested: false,
+            uncertain: false,
+            progress: { message: null, state: 'running', source: 0, steps: [{ name: 'heat', state: 'active' }] },
+            error: null,
+        })
+        const operation = api.results[0]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-active')
+        expect(panel.spoolActivity(0)).toBeUndefined()
+
+        operation.progress!.steps = [{ name: 'unload', state: 'active' }]
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-retracting')
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        expect(panel.operationSlotLabel).toBe('1A')
+
+        operation.progress!.steps = [{ name: 'load', state: 'active' }]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.operationSlotLabel).toBe('4D')
+
+        operation.request = { operation: 'unload', slot: 'external', topology: api.topology }
+        operation.progress = { message: null, state: 'running', source: 16, steps: [{ name: 'pull', state: 'active' }] }
+        expect(panel.spoolActivity(16)).toBe('cfs-spool-active')
+
+        operation.state = 'waiting_for_user'
+        operation.terminal = true
+        expect(panel.spoolActivity(16)).toBeUndefined()
         panel.$destroy()
     })
 
@@ -262,6 +496,28 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('keeps an RFID-identified external profile editable unless the current print uses it', async () => {
+        const { panel, box, request } = fixture()
+        box.slots[16].rfid_identified = true
+        request.mockResolvedValue({
+            ok: true,
+            slot: 'external',
+            topology: 'connected-boxes',
+            revision: 'profile-1',
+            profile: { material: 'PLA', color: '#9E007E', brand: 'Creality', name: 'Hyper PLA' },
+        })
+        Vue.set(box, 'print_locked_slots', [16])
+        await panel.openProfile(16)
+        expect(panel.profileReadOnly).toBe(true)
+        await panel.saveProfile()
+        expect(request).toHaveBeenCalledTimes(1)
+        Vue.set(box, 'print_locked_slots', [15])
+        expect(panel.profileReadOnly).toBe(false)
+        await panel.saveProfile()
+        expect(request).toHaveBeenCalledTimes(2)
+        panel.$destroy()
+    })
+
     it('opens each newly loaded spool on the details page after dismissing a picker', async () => {
         const { panel, box, request } = fixture()
         request.mockResolvedValue({
@@ -325,6 +581,29 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('routes Load and Unload to the selected physical slot across CFS units', async () => {
+        const { panel, box, request } = fixture()
+        box.loaded_slot = 15
+        panel.select(15)
+        panel.selectUnit(2)
+        await panel.submit('unload')
+        expect(request).not.toHaveBeenCalled()
+
+        panel.select(5)
+        await panel.submit('load')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'load', slot: 5 }),
+        })
+
+        panel.selectUnit(4)
+        panel.select(15)
+        await panel.submit('unload')
+        expect(request).toHaveBeenLastCalledWith('printer.box.api.submit', {
+            request: expect.objectContaining({ operation: 'unload', slot: 15 }),
+        })
+        panel.$destroy()
+    })
+
     it('uses the global physical index for the last slot on box four', async () => {
         const { panel, request } = fixture()
         panel.select(15)
@@ -338,6 +617,19 @@ describe('K2 CFS dashboard', () => {
                 slot: 15,
             },
         })
+        panel.$destroy()
+    })
+
+    it('shows load and unload without unit readings when only the external spool is available', () => {
+        const { panel, box } = fixture()
+        box.boxes = []
+        box.slots = box.slots.filter((slot) => slot.external)
+        panel.select(16)
+        const nodes = descendants(panel._render())
+        const labels = nodes.map((node) => node.text?.trim())
+        expect(labels).toContain('Panels.CfsPanel.Actions.load')
+        expect(labels).toContain('Panels.CfsPanel.Actions.unload')
+        expect(nodes.some((node) => node.data?.staticClass?.includes('cfs-readings'))).toBe(false)
         panel.$destroy()
     })
 

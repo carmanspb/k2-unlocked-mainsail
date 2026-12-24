@@ -7,6 +7,8 @@ export interface CfsSlot {
     name: string
     external: boolean
     rfid_percent?: number | null
+    rfid_identified?: boolean
+    rfid_reading?: boolean
 }
 
 export interface CfsBox {
@@ -19,27 +21,42 @@ export interface CfsBox {
 }
 
 export interface CfsPrinterStatus {
+    driver_ready?: boolean
+    runout_swap_enabled?: boolean
+    rfid_insert_reading_enabled?: boolean
+    rfid_startup_reading_enabled?: boolean
     data_ready: boolean
     print_mapping_version?: number
+    print_locked_slots?: number[] | null
     filament_detected?: boolean | null
     loaded_slot: number | null
     boxes: CfsBox[]
     materials?: Record<string, { target_temp: number | null }>
     slots: CfsSlot[]
     recovery: { blocked: boolean; reason: string | null }
-    operation: { state: string; message: string | null } | null
+    operation: (CfsProgress & { state: string }) | null
 }
 
 export type CfsAction = 'load' | 'unload' | 'rfid_refresh'
 
+type CfsFilamentStep = 'cut' | 'heat' | 'insert' | 'load' | 'pull' | 'purge' | 'return' | 'temperature' | 'unload'
+
+interface CfsProgress {
+    message: string | null
+    state?: string
+    source?: number | null
+    target?: number | null
+    steps?: { name: CfsFilamentStep; state: string }[]
+}
+
 export interface CfsOperation {
     request_id: string
-    request: { operation: CfsAction }
+    request: { operation: CfsAction; slot?: number | 'external' | 'loaded'; topology?: string }
     state: string
     terminal: boolean
     cancel_requested: boolean
     uncertain: boolean
-    progress: { message: string | null } | null
+    progress: CfsProgress | null
     error: { code: string; message: string } | null
 }
 

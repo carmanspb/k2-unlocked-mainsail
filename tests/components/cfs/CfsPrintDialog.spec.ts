@@ -8,7 +8,7 @@ function fixture(metadataRequest?: Promise<unknown>, singleSlot = false) {
     const box = Vue.observable({
         print_mapping_version: 1,
         data_ready: true,
-        loaded_slot: null,
+        loaded_slot: null as number | null,
         filament_detected: false,
         operation: null,
         boxes: [
@@ -17,6 +17,7 @@ function fixture(metadataRequest?: Promise<unknown>, singleSlot = false) {
         ],
         slots: [
             { index: 1, present: true, material: 'PLA', color: '#FF0000', external: false },
+            { index: 16, present: true, material: 'PLA', color: '#FFFFFF', external: true },
             ...(singleSlot ? [] : [{ index: 14, present: true, material: 'PLA', color: '#0000FF', external: false }]),
         ],
     })
@@ -60,6 +61,7 @@ function fixture(metadataRequest?: Promise<unknown>, singleSlot = false) {
 describe('CFS print dialog', () => {
     it.each([
         ['missing metadata', () => Promise.resolve(null), false],
+        ['metadata with only total weight', () => Promise.resolve({ filament_weight_total: 5 }), false],
         ['metadata request failure', () => Promise.reject(new Error('Metadata unavailable')), true],
     ])('allows manual slot selection after %s', async (_case, createMetadataRequest, unavailable) => {
         const { dialog, request } = fixture(createMetadataRequest(), true)
@@ -74,7 +76,7 @@ describe('CFS print dialog', () => {
             const choicesFor: unknown = Reflect.get(dialog, 'choicesFor')
             if (typeof choicesFor !== 'function') throw new Error('CFS slot choices are unavailable')
             const choices: Array<{ value: number }> = choicesFor.call(dialog, dialog.filaments[0])
-            expect(choices.map((choice) => choice.value)).toEqual([1])
+            expect(choices.map((choice) => choice.value)).toEqual([1, 16])
             expect(dialog.mapping).toEqual({})
             expect(dialog.canStart).toBe(false)
 
@@ -88,6 +90,61 @@ describe('CFS print dialog', () => {
             await startPrint.call(dialog)
             expect(request).toHaveBeenCalledWith('printer.gcode.script', {
                 script: 'BOX_PRINT_START FILENAME="models/no-filament.gcode" MAP=0:1',
+            })
+        } finally {
+            dialog.$destroy()
+            cfsPrintDialog.filename = ''
+        }
+    })
+
+    it('starts a file without filament metadata through the normal print endpoint', async () => {
+        const { dialog, request } = fixture(Promise.resolve({ slicer: 'Unknown' }))
+        try {
+            cfsPrintDialog.filename = 'models/benchmark.gcode'
+            await Vue.nextTick()
+            await Promise.resolve()
+            await Vue.nextTick()
+
+            expect(dialog.filaments).toEqual([])
+            expect(dialog.canStart).toBe(true)
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
+            expect(request).toHaveBeenCalledWith('printer.print.start', { filename: 'models/benchmark.gcode' })
+            expect(request).not.toHaveBeenCalledWith('printer.gcode.script', expect.anything())
+        } finally {
+            dialog.$destroy()
+            cfsPrintDialog.filename = ''
+        }
+    })
+
+    it('offers the configured spool holder and requires loaded filament before starting', async () => {
+        const { dialog, box, request } = fixture(Promise.resolve({ filament_type: 'PLA', filament_weights: [5] }))
+        try {
+            cfsPrintDialog.filename = 'models/single.gcode'
+            await Vue.nextTick()
+            await Promise.resolve()
+            await Vue.nextTick()
+
+            const choicesFor: unknown = Reflect.get(dialog, 'choicesFor')
+            if (typeof choicesFor !== 'function') throw new Error('CFS slot choices are unavailable')
+            const choices = choicesFor.call(dialog, dialog.filaments[0])
+            expect(choices).toContainEqual(expect.objectContaining({ value: 16 }))
+            const setMapping: unknown = Reflect.get(dialog, 'setMapping')
+            if (typeof setMapping !== 'function') throw new Error('CFS mapping action is unavailable')
+            setMapping.call(dialog, 0, 16)
+            expect(dialog.canStart).toBe(false)
+            const startPrint: unknown = Reflect.get(dialog, 'startPrint')
+            if (typeof startPrint !== 'function') throw new Error('CFS start action is unavailable')
+            await startPrint.call(dialog)
+            expect(request).not.toHaveBeenCalledWith('printer.gcode.script', expect.anything())
+
+            box.loaded_slot = 16
+            box.filament_detected = true
+            expect(dialog.canStart).toBe(true)
+            await startPrint.call(dialog)
+            expect(request).toHaveBeenCalledWith('printer.gcode.script', {
+                script: 'BOX_PRINT_START FILENAME="models/single.gcode" MAP=0:16',
             })
         } finally {
             dialog.$destroy()

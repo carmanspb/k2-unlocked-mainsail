@@ -15,6 +15,10 @@ const i18n = new VueI18n({
 export default i18n
 
 export async function setAndLoadLocale(lang: string) {
+    if (lang !== 'en' && !i18n.availableLocales.includes('en')) {
+        const { default: english } = await import('../locales/en.json')
+        i18n.setLocaleMessage('en', english)
+    }
     const locales = await import(`../locales/${lang}.json`)
     i18n.setLocaleMessage(lang, locales.default)
     i18n.locale = lang

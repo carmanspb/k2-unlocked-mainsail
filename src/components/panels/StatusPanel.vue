@@ -79,7 +79,7 @@
                                 {{ display_message }}
                             </span>
                         </v-col>
-                        <v-col class="col-auto py-2">
+                        <v-col v-if="!printerActivityMessage" class="col-auto py-2">
                             <v-icon class="text--disabled cursor-pointer" small @click="clearDisplayMessage">
                                 {{ mdiCloseCircle }}
                             </v-icon>
@@ -332,7 +332,22 @@ export default class StatusPanel extends Mixins(BaseMixin) {
     }
 
     get display_message() {
-        return this.$store.state.printer.display_status?.message ?? null
+        return this.printerActivityMessage || (this.$store.state.printer.display_status?.message ?? null)
+    }
+
+    get printerActivityMessage() {
+        const activity = this.$store.state.printer.display_status?.activity
+        if (activity) {
+            const key = 'PrinterActivity.' + activity.phase
+            if (activity.phase === 'soaking_bed' && activity.duration && activity.duration > 0) {
+                const seconds = Math.ceil(activity.duration)
+                return seconds % 60 === 0
+                    ? this.$tc('PrinterActivity.soak_minutes', seconds / 60)
+                    : this.$tc('PrinterActivity.soak_seconds', seconds)
+            }
+            if (this.$te(key, 'en')) return this.$t(key)
+        }
+        return null
     }
 
     get print_stats_message() {
