@@ -319,6 +319,30 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('follows the driver during a tool change without an API request', () => {
+        const { panel, box } = fixture()
+        box.operation = {
+            state: 'running',
+            message: null,
+            source: 0,
+            target: 15,
+            steps: [{ name: 'unload', state: 'active' }],
+        }
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-retracting')
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        box.operation.steps = [{ name: 'load', state: 'active' }]
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.operation.steps = [{ name: 'purge', state: 'active' }]
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.operation.state = 'failed'
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        box.operation.state = 'running'
+        box.operation.target = null
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        panel.$destroy()
+    })
+
     it('animates the spool that is feeding or retracting during a filament change', () => {
         const { panel, api } = fixture()
         api.active_request_id = 'test:1'
