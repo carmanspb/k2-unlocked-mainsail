@@ -112,6 +112,8 @@
                 }
             },
             "HostControl": "Host Control",
+            "HostRebootFailed": "Could not reboot the host. Try again.",
+            "HostShutdownFailed": "Could not shut down the host. Try again.",
             "KlipperControl": "Klipper Control",
             "KlipperFirmwareRestart": "Firmware Restart",
             "KlipperRestart": "Restart",

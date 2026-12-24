@@ -269,6 +269,15 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
         }
     }
 
+    showHostActionError(error: unknown, fallbackKey: string) {
+        const message = (error as { message?: unknown } | null)?.message
+        const text = typeof message === 'string' && message.trim() ? message : this.$t(fallbackKey).toString()
+        // Toasts render HTML, so display backend errors as literal text.
+        const content = document.createElement('span')
+        content.textContent = text
+        this.$toast.error(content.innerHTML, { duration: 0 })
+    }
+
     async hostReboot() {
         this.showMenu = false
 
@@ -279,6 +288,7 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
             if (e instanceof WebSocketClosedError) return
 
             window.console.error('[TheTopCornerMenu] Failed to reboot the host', e)
+            this.showHostActionError(e, 'App.TopCornerMenu.HostRebootFailed')
         }
     }
 
@@ -292,6 +302,7 @@ export default class TheTopCornerMenu extends Mixins(BaseMixin, ServiceMixins) {
             if (e instanceof WebSocketClosedError) return
 
             window.console.error('[TheTopCornerMenu] Failed to shut down the host', e)
+            this.showHostActionError(e, 'App.TopCornerMenu.HostShutdownFailed')
         }
     }
 }
