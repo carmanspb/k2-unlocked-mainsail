@@ -620,6 +620,19 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('shows load and unload without unit readings when only the external spool is available', () => {
+        const { panel, box } = fixture()
+        box.boxes = []
+        box.slots = box.slots.filter((slot) => slot.external)
+        panel.select(16)
+        const nodes = descendants(panel._render())
+        const labels = nodes.map((node) => node.text?.trim())
+        expect(labels).toContain('Panels.CfsPanel.Actions.load')
+        expect(labels).toContain('Panels.CfsPanel.Actions.unload')
+        expect(nodes.some((node) => node.data?.staticClass?.includes('cfs-readings'))).toBe(false)
+        panel.$destroy()
+    })
+
     it('uses the external token to unload the external spool', async () => {
         const { panel, box, request } = fixture()
         box.loaded_slot = 16
