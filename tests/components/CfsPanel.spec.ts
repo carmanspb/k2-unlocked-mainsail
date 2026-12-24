@@ -319,6 +319,25 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('animates simultaneous startup reads and a later insertion without a request', () => {
+        const { panel, box } = fixture()
+        box.data_ready = false
+        box.slots[0].rfid_reading = true
+        box.slots[1].rfid_reading = true
+        expect(panel.spoolActivity(0)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(1)).toBe('cfs-spool-feeding')
+        expect(panel.spoolActivity(2)).toBeUndefined()
+        box.data_ready = true
+        box.slots[0].rfid_reading = false
+        box.slots[1].rfid_reading = false
+        box.slots[15].rfid_reading = true
+        expect(panel.spoolActivity(0)).toBeUndefined()
+        expect(panel.spoolActivity(15)).toBe('cfs-spool-feeding')
+        box.slots[15].rfid_reading = false
+        expect(panel.spoolActivity(15)).toBeUndefined()
+        panel.$destroy()
+    })
+
     it('follows the driver during a tool change without an API request', () => {
         const { panel, box } = fixture()
         box.operation = {

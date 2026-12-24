@@ -8,6 +8,7 @@ export interface CfsSlot {
     external: boolean
     rfid_percent?: number | null
     rfid_identified?: boolean
+    rfid_reading?: boolean
 }
 
 export interface CfsBox {
