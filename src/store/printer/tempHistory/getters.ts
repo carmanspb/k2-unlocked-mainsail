@@ -45,14 +45,19 @@ export const getters: GetterTree<PrinterTempHistoryState, RootState> = {
         (name: string, type: string): number => {
             const key = `${name}-${type}`
             const minTime = Date.now() - AVERAGE_TIME_RANGE
-            const values = state.source
-                .filter((entry) => entry.date.getTime() > minTime)
-                .map((entry) => entry[key])
-                .filter((value): value is number => typeof value === 'number')
-
-            if (!values.length) return 0
-
-            const average = values.reduce((sum, value) => sum + value, 0) / values.length
+            let sum = 0
+            let count = 0
+            const rows = state.source
+            for (let i = rows.length - 1; i >= 0; i--) {
+                if (rows[i].date.getTime() <= minTime) break
+                const value = rows[i][key]
+                if (typeof value === 'number') {
+                    sum += value
+                    count++
+                }
+            }
+            if (!count) return 0
+            const average = sum / count
 
             return isPercentDataset(type) ? average * 100 : average
         },
