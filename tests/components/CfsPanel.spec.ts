@@ -118,6 +118,19 @@ function fixture() {
 }
 
 describe('K2 CFS dashboard', () => {
+    it('disables RFID refresh across all boxes until filament is unloaded', () => {
+        const { panel, box } = fixture()
+        for (const loaded of [0, 15, 16]) {
+            box.loaded_slot = loaded
+            for (const slot of box.slots.slice(0, 16)) {
+                expect(panel.canSubmit('rfid_refresh', slot)).toBe(false)
+            }
+        }
+        box.loaded_slot = null
+        expect(panel.canSubmit('rfid_refresh', box.slots[0])).toBe(true)
+        panel.$destroy()
+    })
+
     it('shrinks the colored winding with remaining filament and handles unknown or stale readings', () => {
         const { panel, box } = fixture()
         const slot = box.slots[15]
