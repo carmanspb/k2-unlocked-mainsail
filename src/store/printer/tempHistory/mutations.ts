@@ -14,7 +14,8 @@ export const mutations: MutationTree<PrinterTempHistoryState> = {
     },
 
     setSource(state, source: PrinterTempHistoryStateSourceEntry[]): void {
-        Vue.set(state, 'source', source)
+        // Samples are immutable. Observe replacement only, never every historical field.
+        Vue.set(state, 'source', Object.freeze(source))
     },
 
     setSeries(state, series: PrinterTempHistoryStateSerie[]): void {
@@ -24,8 +25,11 @@ export const mutations: MutationTree<PrinterTempHistoryState> = {
     /** Appends an entry and drops the oldest entries, so the source never exceeds maxHistory */
     addToSource(state, payload: { entry: PrinterTempHistoryStateSourceEntry; maxHistory: number }): void {
         // slice(-0) would keep everything, so a temperature_store_size of 0 needs its own case
-        const source = payload.maxHistory > 0 ? [...state.source, payload.entry].slice(-payload.maxHistory) : []
-        Vue.set(state, 'source', source)
+        const source =
+            payload.maxHistory > 0 ? state.source.slice(Math.max(0, state.source.length + 1 - payload.maxHistory)) : []
+        if (payload.maxHistory > 0) source.push(payload.entry)
+        // Samples are immutable. Observe replacement only, never every historical field.
+        Vue.set(state, 'source', Object.freeze(source))
     },
 
     setUpdateSourceInterval(state, interval: ReturnType<typeof setInterval> | null): void {
