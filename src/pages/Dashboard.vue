@@ -4,6 +4,7 @@
             v-if="cfsBanner"
             v-model="cfsBannerOpen"
             class="cfs-fault"
+            app
             top
             centered
             multi-line
