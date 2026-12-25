@@ -17,7 +17,7 @@ export interface CfsBox {
     slots: number[]
     temp_c: number | null
     humidity_pct: number | null
-    fault: { title: string; message: string } | null
+    fault: { title: string; message: string; category?: string } | null
 }
 
 export interface CfsPrinterStatus {
@@ -35,6 +35,25 @@ export interface CfsPrinterStatus {
     slots: CfsSlot[]
     recovery: { blocked: boolean; reason: string | null }
     operation: (CfsProgress & { state: string }) | null
+}
+
+// Faults belong to the printer, even when their CFS unit is not selected.
+export function cfsAlerts(box?: CfsPrinterStatus | null) {
+    const alerts: { address: number | null; title: string; message: string; type: 'warning' | 'error' }[] = []
+    if (box?.recovery?.blocked) {
+        alerts.push({ address: null, title: '', message: box.recovery.reason ?? '', type: 'error' })
+    }
+    for (const unit of box?.boxes ?? []) {
+        const fault = unit.fault
+        if (!fault) continue
+        alerts.push({
+            address: unit.address,
+            title: fault.title,
+            message: fault.message,
+            type: fault.category === 'advisory' ? 'warning' : 'error',
+        })
+    }
+    return alerts
 }
 
 export type CfsAction = 'load' | 'unload' | 'rfid_refresh'

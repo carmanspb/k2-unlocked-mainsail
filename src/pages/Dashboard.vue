@@ -1,5 +1,20 @@
 <template>
     <div>
+        <v-snackbar
+            v-if="cfsBanner"
+            v-model="cfsBannerOpen"
+            class="cfs-fault"
+            app
+            top
+            centered
+            multi-line
+            :color="cfsBannerType"
+            :timeout="-1">
+            <span class="text-pre-wrap" style="overflow-wrap: anywhere">{{ cfsBanner }}</span>
+            <template #action="{ attrs }">
+                <v-btn dark text v-bind="attrs" @click="cfsBannerOpen = false">{{ $t('Buttons.Close') }}</v-btn>
+            </template>
+        </v-snackbar>
         <v-row v-if="isMobile">
             <v-col>
                 <status-panel />
@@ -81,8 +96,9 @@
 
 <script lang="ts">
 import Component from 'vue-class-component'
-import { Mixins } from 'vue-property-decorator'
+import { Mixins, Watch } from 'vue-property-decorator'
 import AfcPanel from '@/components/panels/AfcPanel.vue'
+import { cfsAlerts } from '@/components/panels/cfs/protocol'
 import CfsPanel from '@/components/panels/cfs/CfsPanel.vue'
 import ExtruderControlPanel from '@/components/panels/ExtruderControlPanel.vue'
 import DashboardMixin from '@/components/mixins/dashboard'
@@ -123,6 +139,38 @@ import WebcamPanel from '@/components/panels/WebcamPanel.vue'
     },
 })
 export default class PageDashboard extends Mixins(DashboardMixin) {
+    cfsBannerOpen = false
+
+    get cfsBannerType() {
+        return this.cfsNotices.some((n) => n.type === 'error') ? 'error' : 'warning'
+    }
+
+    get cfsBanner() {
+        return this.cfsNotices
+            .map((n) =>
+                [
+                    this.$t('Panels.CfsPanel.Headline'),
+                    n.address === null ? '' : this.$t('Panels.CfsPanel.Box', { address: n.address }),
+                    n.title,
+                    n.message || this.$t('Panels.CfsPanel.Recovery'),
+                ]
+                    .filter(Boolean)
+                    .join(' · ')
+            )
+            .join('\n')
+    }
+
+    @Watch('cfsBanner', { immediate: true })
+    @Watch('cfsBannerType')
+    updateCfsBanner() {
+        this.cfsBannerOpen = !!this.cfsBanner
+    }
+
+    get cfsNotices() {
+        const printer = this.$store.state.printer
+        return this.klipperReadyForGui && printer.box_api?.api_version === 1 ? cfsAlerts(printer.box) : []
+    }
+
     get mobileLayout() {
         return this.$store.getters['gui/getPanels']('mobile', 0, true)
     }

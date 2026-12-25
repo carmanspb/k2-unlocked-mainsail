@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { cfsAlerts } from '@/components/panels/cfs/protocol'
 import { mdiPencil } from '@mdi/js'
 import Vue, { type VNode } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
@@ -38,6 +39,9 @@ interface CfsPanelInstance extends Vue {
     openProfile(index: number): Promise<void>
     saveProfile(): Promise<void>
     availableSettings: { field: keyof CfsPrinterStatus }[]
+    canSubmit(action: 'rfid_refresh', slot: CfsPrinterStatus['slots'][number]): boolean
+    canChangeSetting(setting: { field: keyof CfsPrinterStatus }): boolean
+    canOpenSettings: boolean
     settingsError: string
     refillGroups: { material: string; color: string; slots: string[] }[]
     setCfsSetting(setting: { field: keyof CfsPrinterStatus }, enabled: boolean): Promise<void>
@@ -114,6 +118,19 @@ function fixture() {
 }
 
 describe('K2 CFS dashboard', () => {
+    it('disables RFID refresh across all boxes until filament is unloaded', () => {
+        const { panel, box } = fixture()
+        for (const loaded of [0, 15, 16]) {
+            box.loaded_slot = loaded
+            for (const slot of box.slots.slice(0, 16)) {
+                expect(panel.canSubmit('rfid_refresh', slot)).toBe(false)
+            }
+        }
+        box.loaded_slot = null
+        expect(panel.canSubmit('rfid_refresh', box.slots[0])).toBe(true)
+        panel.$destroy()
+    })
+
     it('shrinks the colored winding with remaining filament and handles unknown or stale readings', () => {
         const { panel, box } = fixture()
         const slot = box.slots[15]
@@ -188,6 +205,46 @@ describe('K2 CFS dashboard', () => {
             { material: 'PETG', color: '#AABBCC', slots: ['1A', '2A'] },
             { material: 'PETG', color: '#112233', slots: ['1D', '2C'] },
         ])
+        panel.$destroy()
+    })
+
+    it('disables the CFS settings gear during printing and pauses', () => {
+        for (const state of ['printing', 'paused']) {
+            const { panel } = fixture()
+            Object.defineProperty(panel, 'printer_state', { value: state })
+            expect(panel.canOpenSettings).toBe(false)
+            panel.$destroy()
+        }
+    })
+
+    it('locks RFID controls across units until the last automatic read ends', async () => {
+        const { panel, box, request } = fixture()
+        box.rfid_startup_reading_enabled = true
+        const [refill, insertion, startup] = panel.availableSettings
+        const setReading = (index: number, reading: boolean) => {
+            box.slots.splice(index, 1, { ...box.slots[index], rfid_reading: reading })
+        }
+        setReading(0, true)
+        setReading(15, true)
+        expect(panel.canOpenSettings).toBe(false)
+        expect(panel.canChangeSetting(refill)).toBe(true)
+        for (const setting of [insertion, startup]) {
+            expect(panel.canChangeSetting(setting)).toBe(false)
+            await panel.setCfsSetting(setting, false)
+        }
+        expect(request).not.toHaveBeenCalled()
+        for (const slot of box.slots.slice(0, 16)) {
+            expect(panel.canSubmit('rfid_refresh', slot)).toBe(false)
+        }
+        setReading(0, false)
+        expect(panel.canOpenSettings).toBe(false)
+        expect(panel.canSubmit('rfid_refresh', box.slots[0])).toBe(false)
+        expect(panel.canChangeSetting(startup)).toBe(false)
+        setReading(15, false)
+        expect(panel.canOpenSettings).toBe(true)
+        expect(panel.canSubmit('rfid_refresh', box.slots[0])).toBe(true)
+        expect(panel.canChangeSetting(insertion)).toBe(true)
+        expect(panel.canChangeSetting(startup)).toBe(true)
         panel.$destroy()
     })
 
@@ -306,6 +363,7 @@ describe('K2 CFS dashboard', () => {
         expect(panel.operationSlotLabel).toBe('4D')
         expect(panel.readingRfid).toBe(false)
         operation.state = 'running'
+        expect(panel.canOpenSettings).toBe(false)
         expect(panel.readingRfid).toBe(true)
         expect(panel.operationSlotIndex).toBe(15)
         expect(panel.selectedIndex).toBe(0)
@@ -359,6 +417,53 @@ describe('K2 CFS dashboard', () => {
         box.operation.state = 'running'
         box.operation.target = null
         expect(panel.spoolActivity(15)).toBeUndefined()
+        panel.$destroy()
+    })
+
+    it('floats temporary CFS messages together and keeps persistent faults inline', () => {
+        const { panel, box, api } = fixture()
+        Object.assign(panel, { $vuetify: { breakpoint: { xsOnly: false } } })
+        const count = (tag: string) =>
+            descendants(panel._render()).filter((node) =>
+                (node.componentOptions?.tag ?? node.tag ?? '').toLowerCase().replace(/-/g, '').endsWith(tag)
+            ).length
+        box.data_ready = false
+        expect(count('vsnackbar')).toBe(1)
+        expect(count('valert')).toBe(0)
+        box.data_ready = true
+        box.operation = { state: 'running', message: 'Loading filament' }
+        panel.error = 'Temporary failure'
+        expect(count('vsnackbar')).toBe(1)
+        expect(count('valert')).toBe(0)
+        panel.error = ''
+        box.operation = null
+        api.results.push({
+            request_id: 'test:1',
+            request: { operation: 'load', slot: 0, topology: api.topology },
+            state: 'running',
+            terminal: false,
+            cancel_requested: false,
+            uncertain: false,
+            progress: null,
+            error: null,
+        })
+        expect(count('vsnackbar')).toBe(1)
+        expect(count('valert')).toBe(0)
+        box.recovery.blocked = true
+        box.boxes.forEach((unit) => {
+            unit.fault = { title: 'Jam', message: 'Check path' }
+        })
+        expect(count('valert')).toBe(0)
+        box.boxes[1].fault = { title: 'Check feed', message: 'Check spool', category: 'advisory' }
+        const notices = cfsAlerts(box)
+        expect(notices.map((item) => item.address)).toEqual([null, 1, 2, 3, 4])
+        expect(notices.map((item) => item.type)).toEqual(['error', 'error', 'warning', 'error', 'error'])
+        box.recovery.blocked = false
+        box.boxes.forEach((unit) => {
+            unit.fault = null
+        })
+        expect(cfsAlerts(box)).toEqual([])
+        expect(cfsAlerts(undefined)).toEqual([])
         panel.$destroy()
     })
 

@@ -12,6 +12,7 @@
 </template>
 
 <script lang="ts">
+import { ThermalDisplay } from '@/store/printer/tempHistory/display'
 import { convertName } from '@/plugins/helpers'
 import Component from 'vue-class-component'
 import { Mixins, Ref, Watch } from 'vue-property-decorator'
@@ -262,6 +263,8 @@ export default class TempChart extends Mixins(BaseMixin, ThemeMixin) {
     beforeDestroy() {
         if (typeof window === 'undefined') return
 
+        if (this.renderFrame !== null) window.cancelAnimationFrame(this.renderFrame)
+        if (this.renderTimer !== null) window.clearTimeout(this.renderTimer)
         this.chart?.dispose()
     }
 
@@ -364,24 +367,43 @@ export default class TempChart extends Mixins(BaseMixin, ThemeMixin) {
         this.chart?.setOption({ legend: { selected: newVal } })
     }
 
+    readonly thermalDisplay = new ThermalDisplay()
+    renderFrame: number | null = null
+    renderTimer: number | null = null
+
     @Watch('source')
-    sourceChanged(newVal: PrinterTempHistoryStateSourceEntry[]) {
-        // break if the chart isn't initialized or not visible or is hovered
-        if (!this.chart || !this.isVisible || this.hoverChart) return
-
-        this.chart?.setOption({
-            dataset: {
-                source: newVal,
-            },
+    sourceChanged() {
+        if (!this.chart || !this.isVisible || this.hoverChart || this.renderFrame !== null || this.renderTimer !== null)
+            return
+        // Let live readings paint before the chart consumes the latest snapshot.
+        this.renderFrame = window.requestAnimationFrame(() => {
+            this.renderFrame = null
+            this.renderTimer = window.setTimeout(() => {
+                this.renderTimer = null
+                this.drawHistory()
+            }, 0)
         })
+    }
 
-        const limitDate = new Date(Date.now() - this.maxHistory * 1000)
-        const newSource = newVal.filter((entry: PrinterTempHistoryStateSourceEntry) => {
-            return entry.date >= limitDate
-        })
+    drawHistory() {
+        const chart = this.chart
+        if (!chart || chart.isDisposed() || !this.isVisible || this.hoverChart) return
+        const rows = this.source
+        const source = this.thermalDisplay.displaySource(
+            rows,
+            chart.getWidth(),
+            this.series.map((line) => line.name)
+        )
+        chart.setOption({ dataset: { source } })
 
-        // reset tempHistory if working sources are smaller than 80%
-        if (newVal.length > 0 && newSource.length < this.maxHistory * 0.8) {
+        // Chronological rows: a single boundary sample establishes 80% coverage.
+        const required = Math.ceil(this.maxHistory * 0.8)
+        const boundary = rows[rows.length - required]
+        if (
+            rows.length &&
+            required > 0 &&
+            (!boundary || boundary.date.getTime() < Date.now() - this.maxHistory * 1000)
+        ) {
             this.$store.dispatch('printer/tempHistory/init')
         }
     }
