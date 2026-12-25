@@ -783,7 +783,7 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     }
 
     canSubmit(action: CfsAction, slot = this.selectedSlot) {
-        if (action === 'rfid_refresh' && this.rfidBusy) return false
+        if (action === 'rfid_refresh' && (this.rfidBusy || this.box.loaded_slot != null)) return false
         if (!slot || !this.klipperReadyForGui || this.printerIsPrintingOnly || this.pending) return false
         if (!this.box.data_ready || this.box.operation?.state === 'running') return false
         if (!this.api.backend_ready || this.api.active_request_id || this.operation?.terminal === false) return false
