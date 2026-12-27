@@ -38,7 +38,7 @@ class Peer {
     addTransceiver = vi.fn(() => ({ receiver: { track: {} } }))
     close = vi.fn()
 
-    constructor() {
+    constructor(readonly config: RTCConfiguration) {
         Peer.instances.push(this)
     }
 
@@ -72,26 +72,31 @@ beforeEach(() => {
     vi.stubGlobal('WebSocket', Socket)
     vi.stubGlobal('RTCPeerConnection', Peer)
     vi.stubGlobal('MediaStream', class {})
+    mountCamera('/webcam/stream.html?src=chamber', 'config')
+})
+
+function mountCamera(streamUrl: string, source: 'config' | 'database') {
     camera = new CameraComponent({
         vuetify: new Vuetify(),
         i18n: new VueI18n({ locale: 'en', messages: { en } }),
         propsData: {
-            camSettings: { stream_url: 'http://printer/webcam/stream.html?src=chamber', rotation: 0 },
+            camSettings: { stream_url: streamUrl, source, rotation: 0 },
         },
         beforeCreate() {
             Object.assign(this, {
                 $store: {
-                    state: { socket: { protocol: 'ws' } },
+                    state: { socket: { protocol: 'ws', port: 80 } },
                     getters: {
                         'gui/getPanelExpand': () => true,
                         'socket/getHostUrl': 'http://printer',
+                        'server/getConfigValue': (_section: string, _key: string, fallback: number) => fallback,
                     },
                 },
             })
         },
     })
     camera.$mount()
-})
+}
 
 afterEach(() => {
     camera.$destroy()
@@ -166,5 +171,29 @@ describe('viewer capacity', () => {
 
         expect(camera.status).toBe('connecting')
         expect(camera.restartTimeout).toBeNull()
+    })
+})
+
+describe('local camera ICE configuration', () => {
+    it('negotiates the bundled chamber camera without an external STUN server', async () => {
+        await camera.onWebSocketOpen()
+
+        expect(Peer.instances[0].config.iceServers).toEqual([])
+        expect(Peer.instances[0].addTransceiver).toHaveBeenCalledWith('video', { direction: 'recvonly' })
+        expect(Socket.instances[0].send).toHaveBeenCalledWith(JSON.stringify({ type: 'webrtc/offer', value: 'offer' }))
+    })
+
+    it.each([
+        ['/webcam/stream.html?src=chamber', 'database'],
+        ['/webcam/stream.html?src=other', 'config'],
+        ['https://other.example/webcam/stream.html?src=chamber', 'config'],
+    ] as const)('preserves STUN for other cameras (%s, %s)', async (streamUrl, source) => {
+        camera.$destroy()
+        Peer.instances = []
+        Socket.instances = []
+        mountCamera(streamUrl, source)
+        await camera.onWebSocketOpen()
+
+        expect(Peer.instances[0].config.iceServers).toEqual([{ urls: 'stun:stun.l.google.com:19302' }])
     })
 })

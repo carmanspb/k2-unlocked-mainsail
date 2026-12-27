@@ -161,8 +161,12 @@ export default class WebrtcGo2rtc extends Mixins(BaseMixin, WebcamMixin) {
         this.log('connecting to ' + this.url)
         this.status = 'connecting'
 
+        // The bundled K2 chamber stream uses the printer's local camera service.
+        // Preserve STUN for manually configured and other go2rtc cameras.
+        const isLocalChamber =
+            this.camSettings.source === 'config' && this.camSettings.stream_url === '/webcam/stream.html?src=chamber'
         this.pc = new RTCPeerConnection({
-            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+            iceServers: isLocalChamber ? [] : [{ urls: 'stun:stun.l.google.com:19302' }],
         })
 
         const localTracks: MediaStreamTrack[] = []
