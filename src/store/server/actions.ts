@@ -239,6 +239,11 @@ export const actions: ActionTree<ServerState, RootState> = {
         }
 
         commit('setKlippyConnected')
+        if (serverInfo.klippy_state === 'startup') {
+            commit('setKlippyState', 'startup')
+            commit('setKlippyMessage', '')
+            return false
+        }
 
         try {
             const printerInfo = await Vue.$socket.request('printer.info', undefined, { timeout: 2000 })
