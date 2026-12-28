@@ -169,6 +169,17 @@ describe('server/actions', () => {
     })
 
     describe('checkAndUpdateKlippyState', () => {
+        it('waits for endpoint registration during startup', async () => {
+            responders['server.info'] = () => ({ klippy_connected: true, klippy_state: 'startup' })
+            const info = vi.fn()
+            responders['printer.info'] = info
+            const store = createStore()
+
+            await expect(store.dispatch('server/checkAndUpdateKlippyState')).resolves.toBe(false)
+            expect(info).not.toHaveBeenCalled()
+            expect(serverState(store).klippy_state).toBe('startup')
+        })
+
         it('returns true after the printer init, if Klippy is ready', async () => {
             const store = createStore()
 
