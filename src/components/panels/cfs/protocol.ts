@@ -33,14 +33,45 @@ export interface CfsPrinterStatus {
     boxes: CfsBox[]
     materials?: Record<string, { target_temp: number | null }>
     slots: CfsSlot[]
-    recovery: { blocked: boolean; reason: string | null }
-    operation: (CfsProgress & { state: string }) | null
+    recovery: {
+        blocked: boolean
+        reason: string | null
+        automatic?: boolean
+        target?: number | null
+        step?: string | null
+    }
+    filament_prompt?: { kind: string; start: boolean; title?: string; ready?: boolean } | null
+    operation: (CfsProgress & { state: string; target_tool?: number | null }) | null
+}
+
+// Klipper uses the recovery gate for both faults and planned manual attendance.
+function isPlannedExternalToolChange(box: CfsPrinterStatus): boolean {
+    const { recovery, filament_prompt: prompt, operation } = box
+    const target = recovery.target
+    const tool = operation?.target_tool
+    return (
+        box.data_ready === true &&
+        recovery.blocked === true &&
+        recovery.automatic === true &&
+        recovery.step === 'attendance' &&
+        prompt?.kind === 'change' &&
+        prompt.start === false &&
+        operation?.state === 'waiting' &&
+        typeof target === 'number' &&
+        target === operation.target &&
+        box.slots?.some((slot) => slot.index === target && slot.external === true) === true &&
+        typeof tool === 'number' &&
+        Number.isInteger(tool) &&
+        tool >= 0 &&
+        // An incomplete retry has the same structured state but a different reason.
+        recovery.reason === `Change the spool for T${tool}`
+    )
 }
 
 // Faults belong to the printer, even when their CFS unit is not selected.
 export function cfsAlerts(box?: CfsPrinterStatus | null) {
     const alerts: { address: number | null; title: string; message: string; type: 'warning' | 'error' }[] = []
-    if (box?.recovery?.blocked) {
+    if (box?.recovery?.blocked && !isPlannedExternalToolChange(box)) {
         alerts.push({ address: null, title: '', message: box.recovery.reason ?? '', type: 'error' })
     }
     for (const unit of box?.boxes ?? []) {

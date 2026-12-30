@@ -467,6 +467,96 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it.each([0, 4, 8, 12, 16])(
+        'does not report planned external tool-change attendance as a fault (slot %i)',
+        (target) => {
+            const { box, panel } = fixture()
+            box.boxes = box.boxes.slice(0, target / 4)
+            box.slots = box.slots.slice(0, target + 1)
+            box.slots[target].external = true
+            box.recovery = {
+                blocked: true,
+                automatic: true,
+                target,
+                step: 'attendance',
+                reason: 'Change the spool for T1',
+            }
+            box.filament_prompt = { kind: 'change', start: false, title: 'Change filament', ready: false }
+            box.operation = {
+                state: 'waiting',
+                source: null,
+                target,
+                target_tool: 1,
+                message: 'Change the spool for T1',
+                steps: [
+                    { name: 'cut', state: 'done' },
+                    { name: 'insert', state: 'active' },
+                ],
+            }
+            expect(cfsAlerts(box)).toEqual([])
+            box.filament_prompt.ready = true
+            expect(cfsAlerts(box)).toEqual([])
+            if (target > 0) {
+                box.boxes[0].fault = { title: 'Jam', message: 'Check path' }
+                expect(cfsAlerts(box)).toEqual([{ address: 1, title: 'Jam', message: 'Check path', type: 'error' }])
+                box.boxes[box.boxes.length - 1].fault = {
+                    title: 'Check feed',
+                    message: 'Check spool',
+                    category: 'advisory',
+                }
+                const alerts = cfsAlerts(box)
+                expect(alerts.map(({ address, type }) => ({ address, type }))).toEqual(
+                    target === 4
+                        ? [{ address: 1, type: 'warning' }]
+                        : [
+                              { address: 1, type: 'error' },
+                              { address: target / 4, type: 'warning' },
+                          ]
+                )
+            }
+            panel.$destroy()
+        }
+    )
+
+    it('keeps actual and unrecognized recovery errors visible', () => {
+        const { box, panel } = fixture()
+        const recovery = {
+            blocked: true,
+            automatic: true,
+            target: 16,
+            step: 'attendance',
+            reason: 'Change the spool for T1',
+        }
+        const prompt = { kind: 'change', start: false, title: 'Change filament', ready: false }
+        const operation = { state: 'waiting', target: 16, target_tool: 1, message: recovery.reason }
+        const cases: [Partial<CfsPrinterStatus>, string][] = [
+            [{ recovery: { ...recovery, reason: 'The external spool change is incomplete' } }, 'incomplete'],
+            [{ recovery: { ...recovery, reason: 'External spool ran out' } }, 'runout'],
+            [{ data_ready: false }, 'stale status'],
+            [{ recovery: { ...recovery, automatic: false } }, 'nonautomatic'],
+            [{ recovery: { ...recovery, step: 'load' } }, 'nonattendance'],
+            [{ recovery: { ...recovery, target: 0 } }, 'mismatched target'],
+            [{ recovery: { ...recovery, target: 0 }, operation: { ...operation, target: 0 } }, 'physical slot'],
+            [{ recovery: { blocked: true, reason: recovery.reason } }, 'legacy status'],
+            [{ filament_prompt: { ...prompt, start: true } }, 'startup'],
+            [{ filament_prompt: { ...prompt, kind: 'insert' } }, 'insert'],
+            [{ filament_prompt: { ...prompt, kind: 'pull' } }, 'pull'],
+            [{ filament_prompt: null }, 'no prompt'],
+            [{ operation: null }, 'no operation'],
+            [{ operation: { ...operation, state: 'failed' } }, 'failed operation'],
+            [{ operation: { ...operation, target_tool: undefined } }, 'no logical tool'],
+            [{ operation: { ...operation, target_tool: 2 } }, 'mismatched tool'],
+            [{ operation: { ...operation, target_tool: 1.5 } }, 'invalid tool'],
+        ]
+        for (const [overrides, label] of cases) {
+            Object.assign(box, { data_ready: true, recovery, filament_prompt: prompt, operation }, overrides)
+            expect(cfsAlerts(box), label).toEqual([
+                { address: null, title: '', message: box.recovery.reason, type: 'error' },
+            ])
+        }
+        panel.$destroy()
+    })
+
     it('animates the spool that is feeding or retracting during a filament change', () => {
         const { panel, api } = fixture()
         api.active_request_id = 'test:1'
