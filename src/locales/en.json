@@ -1089,7 +1089,10 @@
                 "Excluded": "Excluded",
                 "ExcludeObject": "Exclude Object",
                 "ExcludeObjectHeadline": "Exclude Object",
-                "ExcludeObjectText": "Do you really want to exclude \"{name}\"?"
+                "ExcludeObjectText": "Do you really want to exclude \"{name}\"?",
+                "LastObjectOk": "OK",
+                "LastObjectText": "This is the last object. Excluding it will cancel the print.",
+                "Unverified": "Unable to verify the current print and objects. No action was taken."
             },
             "Filament": "Filament",
             "File": "File",

@@ -245,13 +245,7 @@
                 </v-btn>
             </template>
         </v-snackbar>
-        <confirmation-dialog
-            v-model="excludeObject.bool"
-            :title="$t('Panels.StatusPanel.ExcludeObject.ExcludeObjectHeadline')"
-            :text="$t('Panels.StatusPanel.ExcludeObject.ExcludeObjectText', { name: excludeObject.name })"
-            :action-button-text="$t('Panels.StatusPanel.ExcludeObject.ExcludeObject')"
-            action-button-color="primary"
-            @action="cancelObject" />
+        <exclude-object-confirmation ref="excludeObjectConfirmation" />
     </div>
 </template>
 
@@ -278,7 +272,8 @@ import {
     mdiBroom,
     mdiSelectionRemove,
 } from '@mdi/js'
-import ConfirmationDialog from '@/components/dialogs/ConfirmationDialog.vue'
+import ExcludeObjectConfirmation from '@/components/dialogs/ExcludeObjectConfirmation.vue'
+import type { ObjectExclusionDialog } from '@/components/dialogs/excludeObject'
 import { Debounce } from 'vue-debounce-decorator'
 
 interface downloadSnackbar {
@@ -302,7 +297,7 @@ interface ViewerObjectMetadata {
 
 let viewer: GCodeViewerInstance | null = null
 @Component({
-    components: { ConfirmationDialog, Panel, CodeStream },
+    components: { ExcludeObjectConfirmation, Panel, CodeStream },
 })
 export default class Viewer extends Mixins(BaseMixin) {
     /**
@@ -349,11 +344,6 @@ export default class Viewer extends Mixins(BaseMixin) {
         cancelTokenSource: null,
     }
 
-    excludeObject = {
-        bool: false,
-        name: '',
-    }
-
     fileData: string = ''
 
     resizeObserver: ResizeObserver | null = null
@@ -361,6 +351,7 @@ export default class Viewer extends Mixins(BaseMixin) {
     @Prop({ type: String, default: '', required: false }) declare filename: string
     @Ref('fileInput') declare fileInput: HTMLInputElement
     @Ref('viewerCanvasContainer') declare viewerCanvasContainer: HTMLElement
+    @Ref('excludeObjectConfirmation') declare excludeObjectConfirmation: ObjectExclusionDialog
 
     get renderQualities() {
         return [
@@ -1160,14 +1151,9 @@ export default class Viewer extends Mixins(BaseMixin) {
     }
 
     objectCallback(metadata: ViewerObjectMetadata | null) {
-        if (metadata?.cancelled === false) {
-            this.excludeObject.name = metadata.name ?? 'UNKNOWN'
-            this.excludeObject.bool = true
+        if (metadata?.cancelled === false && metadata.name && this.showTrackingButton) {
+            this.excludeObjectConfirmation.open(metadata.name)
         }
-    }
-
-    cancelObject() {
-        this.$store.dispatch('printer/sendGcode', 'EXCLUDE_OBJECT NAME=' + this.excludeObject.name)
     }
 }
 </script>

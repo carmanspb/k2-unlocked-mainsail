@@ -22,17 +22,11 @@
             </div>
         </v-container>
         <v-divider class="mt-0 mb-0" />
-        <confirmation-dialog
-            v-model="boolShowExcludeObjectDialog"
-            :title="$t('Panels.StatusPanel.ExcludeObject.ExcludeObjectHeadline')"
-            :text="$t('Panels.StatusPanel.ExcludeObject.ExcludeObjectText', { name: excludeObjectDialogName })"
-            :action-button-text="$t('Panels.StatusPanel.ExcludeObject.ExcludeObject')"
-            action-button-color="primary"
-            @action="cancelObject" />
+        <exclude-object-confirmation ref="excludeObjectConfirmation" />
         <status-panel-exclude-object-dialog
             :show-dialog.sync="showDialogPass"
-            :exclude-object-dialog-name.sync="excludeObjectDialogName"
-            :exclude-object-dialog-bool.sync="boolShowExcludeObjectDialog"
+            :exclude-object-dialog-name="excludeObjectDialogName"
+            :exclude-object-dialog-bool="false"
             @update:name="updateExcludeObjectDialogName"
             @update:bool="updateExcludeObjectDialogBool" />
     </div>
@@ -40,22 +34,23 @@
 
 <script lang="ts">
 import Component from 'vue-class-component'
-import { Mixins, Prop } from 'vue-property-decorator'
+import { Mixins, Prop, Ref } from 'vue-property-decorator'
 import BaseMixin from '@/components/mixins/base'
 import StatusPanelExcludeObjectDialog from '@/components/panels/Status/ExcludeObjectDialog.vue'
 import { mdiPrinter3dNozzle, mdiSelectionRemove } from '@mdi/js'
-import ConfirmationDialog from '@/components/dialogs/ConfirmationDialog.vue'
+import ExcludeObjectConfirmation from '@/components/dialogs/ExcludeObjectConfirmation.vue'
+import type { ObjectExclusionDialog } from '@/components/dialogs/excludeObject'
 @Component({
-    components: { ConfirmationDialog, StatusPanelExcludeObjectDialog },
+    components: { ExcludeObjectConfirmation, StatusPanelExcludeObjectDialog },
 })
 export default class StatusPanelExcludeObject extends Mixins(BaseMixin) {
     mdiPrinter3dNozzle = mdiPrinter3dNozzle
     mdiSelectionRemove = mdiSelectionRemove
 
-    boolShowExcludeObjectDialog = false
     excludeObjectDialogName = ''
 
     @Prop({ required: true }) declare readonly showDialog: boolean
+    @Ref('excludeObjectConfirmation') declare excludeObjectConfirmation: ObjectExclusionDialog
 
     get showDialogPass() {
         return this.showDialog
@@ -82,16 +77,11 @@ export default class StatusPanelExcludeObject extends Mixins(BaseMixin) {
     }
 
     updateExcludeObjectDialogBool(newVal: boolean) {
-        this.boolShowExcludeObjectDialog = newVal
+        if (newVal) this.excludeObjectConfirmation.open(this.excludeObjectDialogName)
     }
 
     openCancelObjectDialog(objectName: string) {
-        this.excludeObjectDialogName = objectName
-        this.boolShowExcludeObjectDialog = true
-    }
-
-    cancelObject() {
-        this.$store.dispatch('printer/sendGcode', 'EXCLUDE_OBJECT NAME=' + this.excludeObjectDialogName)
+        this.excludeObjectConfirmation.open(objectName)
     }
 }
 </script>
