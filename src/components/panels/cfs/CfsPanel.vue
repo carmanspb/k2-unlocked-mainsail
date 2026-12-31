@@ -736,7 +736,49 @@ export default class CfsPanel extends Mixins(BaseMixin) {
             }
         }
 
+        const active = this.activeRefillGroup()
+        if (active) groups.set(active.material + active.color, active)
+
         return [...groups.values()].filter((group) => group.slots.length > 1)
+    }
+
+    activeRefillGroup() {
+        // The old filament can remain in the print path after its source inlet is empty or refilled.
+        // Only the firmware knows the replacement order in that situation.
+        const { loaded_slot: source, chain } = this.box.runout ?? {}
+        if (!this.printerIsPrinting || !this.box.data_ready || !Number.isInteger(source) || source == null) return
+        if (!Array.isArray(chain) || !chain.length || new Set(chain).size !== chain.length || chain.includes(source))
+            return
+
+        const label = (index: number, requireOnline: boolean) => {
+            const slot = this.slotByIndex[index]
+            if (!Number.isInteger(index) || !slot || slot.external) return
+            const unit = this.box.boxes.find((unit) => unit.slots.includes(index))
+            if (!unit || (requireOnline && !unit.online)) return
+
+            const letter = this.slotLetters[unit.slots.indexOf(index)]
+            return letter ? unit.address + letter : undefined
+        }
+        const origin = label(source, false)
+        if (!origin) return
+
+        const slots = [origin]
+        let material = ''
+        let color = ''
+        for (const index of chain) {
+            const name = label(index, true)
+            const candidate = this.slotByIndex[index]
+            const candidateMaterial = candidate?.material.toUpperCase()
+            const candidateColor = spoolColor(candidate?.color)?.toUpperCase()
+            if (!name || !candidate?.present || !candidateMaterial || !candidateColor) return
+            if (slots.length > 1 && (candidateMaterial !== material || candidateColor !== color)) return
+
+            material = candidateMaterial
+            color = candidateColor
+            slots.push(name)
+        }
+
+        return { material, color, slots }
     }
 
     get canOpenSettings(): boolean {
