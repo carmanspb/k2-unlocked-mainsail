@@ -30,6 +30,7 @@ export interface CfsPrinterStatus {
     print_locked_slots?: number[] | null
     filament_detected?: boolean | null
     loaded_slot: number | null
+    runout?: { loaded_slot?: number | null; chain?: number[] | null } | null
     boxes: CfsBox[]
     materials?: Record<string, { target_temp: number | null }>
     slots: CfsSlot[]

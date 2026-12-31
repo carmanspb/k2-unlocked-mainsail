@@ -208,6 +208,66 @@ describe('K2 CFS dashboard', () => {
         panel.$destroy()
     })
 
+    it('shows the firmware refill order after the source runs out without changing physical presence', () => {
+        for (const state of ['printing', 'paused']) {
+            const { panel, box } = fixture()
+            Object.defineProperty(panel, 'printer_state', { value: state })
+            for (const slot of box.slots) slot.present = false
+            Object.assign(box.slots[1], { material: 'PLA', color: '#C12E1F' })
+            Object.assign(box.slots[3], { present: true, material: 'PLA', color: '#C12E1F' })
+            const canRefreshBefore = panel.canSubmit('rfid_refresh', box.slots[1])
+            Vue.set(box, 'runout', { loaded_slot: 1, chain: [3] })
+            expect(panel.refillGroups).toEqual([{ material: 'PLA', color: '#C12E1F', slots: ['1B', '1D'] }])
+            expect(panel.slotColor(1, true)).toBeUndefined()
+            expect(box.slots[1].present).toBe(false)
+            expect(panel.canSubmit('rfid_refresh', box.slots[1])).toBe(canRefreshBefore)
+            panel.$destroy()
+        }
+    })
+
+    it('uses the ordered chain across units and preserves unrelated groups even after a refill', () => {
+        const { panel, box } = fixture()
+        Object.defineProperty(panel, 'printer_state', { value: 'printing' })
+        for (const slot of box.slots) slot.present = false
+        for (const index of [0, 1, 2]) {
+            Object.assign(box.slots[index], { present: true, material: 'PETG', color: '#12ABEF' })
+        }
+        for (const index of [3, 4, 5]) {
+            Object.assign(box.slots[index], { present: true, material: 'PLA', color: '#C12E1F' })
+        }
+        Vue.set(box, 'runout', { loaded_slot: 1, chain: [4, 3] })
+        expect(panel.refillGroups).toEqual([
+            { material: 'PETG', color: '#12ABEF', slots: ['1A', '1B', '1C'] },
+            { material: 'PLA', color: '#C12E1F', slots: ['1B', '2A', '1D'] },
+        ])
+        expect(panel.slotColor(1, true)).toBe('#12ABEF')
+        panel.$destroy()
+    })
+
+    it('falls back to conventional physical groups for invalid or stale refill chains', () => {
+        const { panel, box } = fixture()
+        Object.defineProperty(panel, 'printer_state', { value: 'printing' })
+        for (const slot of box.slots) slot.present = false
+        for (const index of [3, 4]) {
+            Object.assign(box.slots[index], { present: true, material: 'PLA', color: '#C12E1F' })
+        }
+        Object.assign(box.slots[6], { present: true, material: 'PETG', color: '#12ABEF' })
+        const expected = [{ material: 'PLA', color: '#C12E1F', slots: ['1D', '2A'] }]
+        for (const chain of [[], [3, 3], [1, 3], [3, 6], [3, 16], [100], [2]]) {
+            Vue.set(box, 'runout', { loaded_slot: 1, chain })
+            expect(panel.refillGroups).toEqual(expected)
+        }
+        Vue.set(box, 'runout', { loaded_slot: 100, chain: [3] })
+        expect(panel.refillGroups).toEqual(expected)
+        Vue.set(box, 'runout', { loaded_slot: 1, chain: [4] })
+        box.boxes[1].online = false
+        expect(panel.refillGroups).toEqual([])
+        box.boxes[1].online = true
+        box.data_ready = false
+        expect(panel.refillGroups).toEqual(expected)
+        panel.$destroy()
+    })
+
     it('disables the CFS settings gear during printing and pauses', () => {
         for (const state of ['printing', 'paused']) {
             const { panel } = fixture()
